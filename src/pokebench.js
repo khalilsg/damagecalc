@@ -70,7 +70,7 @@ function dmgClass(minPct, maxPct) {
   if (maxPct >= 100) return 'ko-guaranteed';
   if (minPct >= 100) return 'ko-guaranteed'; // shouldn't happen but safety
   // Check kochance string directly isn't available here — use heuristics
-  if (maxPct >= 87.5) return 'ko-chance';   // ~one high roll from OHKO
+  if (maxPct >= 87.5) return 'ko-chance';   // about one high roll from OHKO
   if (maxPct >= 50)   return 'dmg-warn';
   return 'dmg-low';
 }
