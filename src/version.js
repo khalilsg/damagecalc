@@ -1,2 +1,2 @@
 // Bump this string on every push.
-export const VERSION = 'v2.6';
+export const VERSION = 'v3.0';
