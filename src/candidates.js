@@ -15,7 +15,7 @@
  */
 
 import { Generations } from '@smogon/calc';
-import { prepareSet, prepareMeta, answerRow, scoreWithMegas, likelyMoves, usualAbility } from './metaReport.js';
+import { prepareSet, prepareMeta, answerRow, scoreWithMegas, likelyMoves, usualAbility, SCORE_NOTE } from './metaReport.js';
 import { parseSpread } from './leadSelector/chaos.js';
 import { isMega } from './leadSelector/score.js';
 
@@ -74,8 +74,10 @@ const describeSet = set => ({ item: set.item ?? null, ability: set.ability ?? nu
  * @param {number} [args.top=40]       opponents from usage
  * @param {object[]} [args.extra]      extra opponents ({ set, usage })
  * @param {number} [args.limit=15]     candidates to return
+ * Ranked by the unanswered usage each removes, then the net usage it moves
+ * to a better status, then the rough team score.
  * @returns {{
- *   baseline: { teamScore, with: string|null },   with: the replaced member, or null
+ *   baseline: { teamScore, with: string|null, unanswered },   with: the replaced member, or null
  *   withoutSlot: { teamScore },                    the fixed members alone
  *   tried: number, skipped: object[], opponents: number,
  *   candidates: [{ name, usagePct, set, speed, teamScore, delta,
@@ -116,16 +118,25 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
       .sort((a, b) => b.usagePct - a.usagePct);
     const fixes = change(1);
     const breaks = change(-1);
+    const sumPct = list => round1(list.reduce((s, f) => s + f.usagePct, 0));
     ranked.push({
       name: cand.name, usagePct: usage == null ? null : round1(usage * 100),
       set: describeSet(set), speed: cand.you.speed,
-      teamScore: result.teamScore, delta: result.teamScore - baseline.teamScore,
-      ...(result.mega && fixed.some(f => f.isMega) ? { playsMega: result.mega } : {}),
+      // Facts first: unanswered usage removed (or added), then everything else.
+      unansweredRemovedPct: sumPct(fixes.filter(f => f.from === 'unanswered')),
+      unansweredAddedPct: sumPct(breaks.filter(b => b.to === 'unanswered')),
+      stillUnanswered: opponents.filter((o, i) => result.statuses[i] === 'unanswered').map(o => o.name),
       fixes, breaks,
-      fixedUsagePct: round1(fixes.reduce((s, f) => s + f.usagePct, 0)),
+      fixedUsagePct: sumPct(fixes),
+      brokenUsagePct: sumPct(breaks),
+      ...([...fixed, cand].filter(m => m.isMega).length > 1 ? { playsMega: result.mega } : {}),
+      teamScore: result.teamScore, delta: result.teamScore - baseline.teamScore,
     });
   }
-  ranked.sort((a, b) => (b.teamScore - a.teamScore) || (b.fixedUsagePct - a.fixedUsagePct) || a.name.localeCompare(b.name));
+  const net = c => c.unansweredRemovedPct - c.unansweredAddedPct;
+  ranked.sort((a, b) => (net(b) - net(a))
+    || ((b.fixedUsagePct - b.brokenUsagePct) - (a.fixedUsagePct - a.brokenUsagePct))
+    || (b.teamScore - a.teamScore) || a.name.localeCompare(b.name));
 
   return {
     format: chaosData.info?.metagame ?? null,
@@ -134,7 +145,10 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
     opponents: opponents.length,
     top: meta.fromUsage,
     extra: meta.fromExtra,
-    baseline: { teamScore: baseline.teamScore, with: currentSet ? prepareSet(currentSet).name : null },
+    ranking: 'unanswered usage removed, then net usage moved to a better status, then the rough team score',
+    scoreNote: SCORE_NOTE,
+    baseline: { teamScore: baseline.teamScore, with: currentSet ? prepareSet(currentSet).name : null,
+      unanswered: opponents.filter((o, i) => baseline.statuses[i] === 'unanswered').map(o => ({ name: o.name, usagePct: round1(o.usage * 100) })) },
     withoutSlot: { teamScore: withoutSlot.teamScore },
     tried: ranked.length,
     skipped,

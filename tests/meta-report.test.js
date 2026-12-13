@@ -82,7 +82,7 @@ describe('buildMetaReport', () => {
   it('usage shares add up and the score stays in range', () => {
     const { covered, thin, unanswered } = r.usageShare;
     assert.ok(Math.abs(covered + thin + unanswered - 100) < 0.3);
-    assert.ok(r.teamScore >= 0 && r.teamScore <= 100);
+    assert.ok(r.roughScore.teamScore >= 0 && r.roughScore.teamScore <= 100);
   });
   it('lists every non-covered threat as a problem', () => {
     assert.deepEqual(r.problems.map(p => p.name), r.threats.filter(t => t.status !== 'covered').map(t => t.name));
@@ -246,7 +246,7 @@ Timid Nature
     const { covered, thin, unanswered } = extraOnly.usageShare;
     const pts = s => ({ covered: 1, thin: 0.5, unanswered: 0 })[s];
     const expected = Math.round(100 * extraOnly.threats.reduce((sum, t) => sum + pts(t.status) * t.usagePct, 0) / 23);
-    assert.equal(extraOnly.teamScore, expected);
+    assert.equal(extraOnly.roughScore.teamScore, expected);
     assert.ok(Math.abs(covered + thin + unanswered - 100) < 0.3);
   });
   it('allows top 0 only when there are extras', () => {
@@ -334,8 +334,8 @@ Jolly Nature
     const r = buildMetaReport(twoMegas, chaos, { top: 3 });
     assert.equal(r.megaRule, 'evolve');
     assert.deepEqual(r.megaScenarios.map(s => s.mega), ['Charizard-Mega-Y', 'Blastoise-Mega']);
-    assert.equal(r.teamScore, Math.max(...r.megaScenarios.map(s => s.teamScore)));
-    assert.equal(r.playsMega, r.megaScenarios.find(s => s.teamScore === r.teamScore).mega);
+    assert.equal(r.roughScore.teamScore, Math.max(...r.megaScenarios.map(s => s.teamScore)));
+    assert.equal(r.playsMega, r.megaScenarios.find(s => s.teamScore === r.roughScore.teamScore).mega);
     for (const t of r.threats) assert.ok(Array.isArray(t.betterWith));
   });
   it('counts the other Megas as base formes (evolve) or not at all (bring)', () => {
@@ -351,5 +351,27 @@ Jolly Nature
     assert.equal(r.megaScenarios, null);
     assert.equal(r.playsMega, null);
     assert.ok(!('betterWith' in r.threats[0]));
+  });
+});
+
+describe('facts first', () => {
+  const r = buildMetaReport(team, chaos, { top: 3 });
+  it('leads with unanswered and thin opponents, big threats and speed', () => {
+    assert.deepEqual(Object.keys(r).slice(0, 7), ['format', 'rolls', 'battles', 'top', 'extra', 'skipped', 'summary']);
+    const { summary } = r;
+    assert.deepEqual(summary.unanswered.map(u => u.name), r.threats.filter(t => t.status === 'unanswered').map(t => t.name));
+    for (const t of summary.thin) assert.equal(t.answeredBy.length > 0, true);
+    for (const b of summary.bigThreats) {
+      assert.ok(b.ohkos.length >= 2);
+      for (const o of b.ohkos) assert.ok(['guaranteed', 'likely'].includes(o.ko));
+    }
+    assert.deepEqual(summary.ohkoTable.map(x => x.name), r.team.map(m => m.name));
+    assert.deepEqual(summary.speed.yours.map(x => x.name), r.team.map(m => m.name));
+    for (const f of summary.speed.fasterThanAll) assert.ok(r.team.every(m => m.speed <= f.speed));
+  });
+  it('keeps the team score last, labeled as an unvalidated tiebreaker', () => {
+    assert.equal(Object.keys(r).at(-1), 'roughScore');
+    assert.equal(r.teamScore, undefined);
+    assert.match(r.roughScore.note, /not validated/);
   });
 });

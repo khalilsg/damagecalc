@@ -53,14 +53,20 @@ describe('rankCandidates', () => {
   const candidates = ['Incineroar', 'Garchomp', 'Charizard-Mega-Y', 'Whimsicott']
     .map(name => ({ name, usage: chaos.data[name].usage, set: usageSet(name, chaos.data[name]).set }));
 
-  it('ranks by the team score each candidate gives, matching a full meta report', () => {
+  it('ranks by unanswered usage removed first; scores match a full meta report', () => {
     const r = rankCandidates({ fixedSets: five, candidates, chaosData: chaos, top: 4 });
     assert.equal(r.tried, 4);
-    const scores = r.candidates.map(c => c.teamScore);
-    assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
+    const net = r.candidates.map(c => c.unansweredRemovedPct - c.unansweredAddedPct);
+    assert.deepEqual(net, [...net].sort((a, b) => b - a));
+    assert.match(r.scoreNote, /not validated/);
+    for (const c of r.candidates) {
+      const fromFixes = c.fixes.filter(f => f.from === 'unanswered').reduce((s, f) => s + f.usagePct, 0);
+      assert.ok(Math.abs(c.unansweredRemovedPct - fromFixes) < 0.2);
+      assert.ok(!c.stillUnanswered.some(n => c.fixes.some(f => f.name === n)));
+    }
     for (const c of r.candidates) {
       const full = buildMetaReport([...five, candidates.find(x => x.name === c.name).set], chaos, { top: 4 });
-      assert.equal(c.teamScore, full.teamScore, c.name);
+      assert.equal(c.teamScore, full.roughScore.teamScore, c.name);
     }
   });
   it('compares an empty slot with the fixed members alone', () => {
@@ -84,7 +90,7 @@ Careful Nature
     const r = rankCandidates({ fixedSets: five, currentSet: current, candidates, chaosData: chaos, top: 4 });
     assert.equal(r.baseline.with, 'Incineroar');
     const full = buildMetaReport([...five, current], chaos, { top: 4 });
-    assert.equal(r.baseline.teamScore, full.teamScore);
+    assert.equal(r.baseline.teamScore, full.roughScore.teamScore);
     const anyBreaks = r.candidates.some(c => c.breaks.length > 0);
     const anyNegative = r.candidates.some(c => c.delta < 0);
     assert.ok(!anyNegative || anyBreaks, 'a lower score shows up as something getting worse');
@@ -102,7 +108,8 @@ describe('rankCandidates — Megas', () => {
     const r = rankCandidates({ fixedSets: other, candidates: [mega, garchomp], chaosData: chaos, top: 4 });
     const zard = r.candidates.find(c => c.name === 'Charizard-Mega-Y');
     assert.ok(['Charizard-Mega-Y', 'Blastoise-Mega'].includes(zard.playsMega));
+    assert.equal(r.candidates.find(c => c.name === 'Garchomp').playsMega, undefined, 'one Mega: nothing to choose');
     const full = buildMetaReport([...other, mega.set], chaos, { top: 4 });
-    assert.equal(zard.teamScore, full.teamScore);
+    assert.equal(zard.teamScore, full.roughScore.teamScore);
   });
 });

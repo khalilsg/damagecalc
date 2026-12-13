@@ -125,18 +125,24 @@ function printText(r) {
   const pad = (s, n) => String(s).padEnd(n);
   const evLine = evs => Object.entries(evs).filter(([, v]) => v).map(([k, v]) => `${v} ${{ hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe' }[k]}`).join(' / ');
   console.log(`Slot ${r.slot}${r.replacing ? ` (replacing ${r.replacing})` : ' (empty)'} — ${r.usageFormat} (${describeSample(r.source)}), legality: ${r.rulesFormat}`);
-  console.log(`Tested against ${r.opponents} opponents. Team score ${r.replacing ? `with ${r.replacing}` : 'with five'}: ${r.baseline.teamScore}/100${r.replacing ? `; without that slot: ${r.withoutSlot.teamScore}` : ''}.`);
-  console.log(`${r.tried} legal candidates tried, each on its most-used set.\n`);
-  console.log(`  ${pad('#', 4)}${pad('Pokémon', 20)}${pad('usage', 8)}${pad('score', 7)}${pad('change', 8)}fixes`);
+  console.log(`Tested against ${r.opponents} opponents. Unanswered ${r.replacing ? `with ${r.replacing}` : 'with five'}: ${r.baseline.unanswered.map(u => `${u.name} ${u.usagePct}%`).join(', ') || 'none'}.`);
+  console.log(`${r.tried} legal candidates tried, each on its most-used set. Ranked by ${r.ranking}.\n`);
+  console.log(`  ${pad('#', 4)}${pad('Pokémon', 20)}${pad('usage', 8)}${pad('unanswered fixed', 18)}other changes`);
   r.candidates.forEach((c, i) => {
-    const fixes = c.fixes.slice(0, 4).map(f => `${f.name} ${f.usagePct}% (${f.from}→${f.to})`).join(', ');
-    console.log(`  ${pad(i + 1, 4)}${pad(c.name, 20)}${pad(`${c.usagePct}%`, 8)}${pad(c.teamScore, 7)}${pad(`${c.delta >= 0 ? '+' : ''}${c.delta}`, 8)}${fixes || '—'}${c.fixes.length > 4 ? ` +${c.fixes.length - 4} more` : ''}`);
-    console.log(`      ${c.set.item ? `@ ${c.set.item}, ` : ''}${c.set.ability ?? ''}, ${c.set.nature} ${evLine(c.set.evs)}: ${c.set.moves.join(' / ')}`);
+    const fixedUn = c.fixes.filter(f => f.from === 'unanswered');
+    const other = c.fixes.filter(f => f.from !== 'unanswered');
+    const un = fixedUn.length ? `${c.unansweredRemovedPct}%: ${fixedUn.map(f => f.name).join(', ')}` : '—';
+    console.log(`  ${pad(i + 1, 4)}${pad(c.name, 20)}${pad(`${c.usagePct}%`, 8)}${un}`);
+    if (other.length) console.log(`      better: ${other.slice(0, 5).map(f => `${f.name} ${f.usagePct}% (${f.from}→${f.to})`).join(', ')}${other.length > 5 ? ` +${other.length - 5} more` : ''}`);
+    if (c.breaks.length) console.log(`      worse:  ${c.breaks.slice(0, 5).map(b => `${b.name} ${b.usagePct}% (${b.from}→${b.to})`).join(', ')}`);
+    console.log(`      still unanswered: ${c.stillUnanswered.join(', ') || 'none'}`);
+    console.log(`      set: ${c.set.item ? `@ ${c.set.item}, ` : ''}${c.set.ability ?? ''}, ${c.set.nature} ${evLine(c.set.evs)}: ${c.set.moves.join(' / ')}`);
     if (c.playsMega) console.log(`      two Megas: scored with ${c.playsMega} as the one that evolves`);
-    if (c.breaks.length) console.log(`      worse vs ${c.breaks.slice(0, 4).map(b => `${b.name} (${b.from}→${b.to})`).join(', ')}`);
+    console.log(`      rough score ${c.teamScore} (${c.delta >= 0 ? '+' : ''}${c.delta})`);
   });
   const rej = Object.entries(r.rejected);
   if (rej.length) console.log(`\nNot tried: ${rej.map(([reason, v]) => `${v.count} ${reason}`).join(', ')}.`);
   if (r.source.kind === 'limitless') console.log('Candidate and opponent spreads are assumed: tournament team lists have no stat points.');
   console.log('Each candidate plays its most-used set, not one tuned for this team; a low-usage Pokémon\'s set rests on few games. Same damage limits as team-report (docs/agent-tools.md).');
+  console.log(`Rough score: ${r.scoreNote}`);
 }

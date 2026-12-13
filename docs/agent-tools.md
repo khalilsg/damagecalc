@@ -167,15 +167,27 @@ docs/lead-selector.md assumes). `candidates` applies the same rule.
 | **thin** | at least one answer | 0.5 |
 | **unanswered** | no answers | 0 |
 
-**Team score** (0–100) is the usage-weighted average of those scores across the
-top N. It is a screening number for comparing versions of a team, not a
-prediction of win rate.
+**What to read first.** Text and JSON lead with facts: the unanswered and
+thin opponents, the opponents that likely or surely OHKO two or more of your
+team, what each of your Pokémon OHKOs and is OHKOed by, and speed (how much
+usage each outspeeds, and who outspeeds your whole team). Quote those.
+
+**Rough score** (`roughScore.teamScore`, 0–100) is the usage-weighted average
+of the status points across the opponents. It has **not been validated**
+against results, so treat it only as a tiebreaker between versions of a team;
+the output says so next to it.
 
 **JSON shape**
 
 ```
-{ format, rolls, battles, top, extra, teamScore,         // top: usage opponents; extra: --extra opponents
+{ format, rolls, battles, top, extra,                     // top: usage opponents; extra: --extra opponents
   skipped: [{ name, usagePct, reason, source }],  // opponents the calc can't build
+  summary: {
+    unanswered: [{ name, usagePct }],
+    thin: [{ name, usagePct, answeredBy: string[] }],
+    bigThreats: [{ name, usagePct, ohkos: [...] }],          // OHKO 2+ of yours, guaranteed or likely
+    ohkoTable: [{ name, ohkos: string[], ohkoedBy: string[] }],  // guaranteed or likely
+    speed: { yours: [{ name, speed, fasterThanUsagePct }], fasterThanAll: [{ name, speed, usagePct }] } },
   usageShare: { covered, thin, unanswered },      // % of top-N usage
   megas: string[], megaRule, playsMega,              // playsMega: null with fewer than 2 Megas
   megaScenarios: [{ mega, teamScore, unanswered: string[] }] | null,
@@ -187,7 +199,8 @@ prediction of win rate.
               moves: [{ move, pct }],             // the moves it is assumed to carry
               answers: [{ mon, move, minPct, medPct, maxPct, ko, koChance,
                           takesMove, takesMovePct, takesMinPct, takesMedPct, takesMaxPct,
-                          takesKo, takesKoChance, outspeeds, quality }] }] }
+                          takesKo, takesKoChance, outspeeds, quality }] }],
+  roughScore: { teamScore, note } }
 // ko / takesKo: "guaranteed" | "likely" | "possible" | null; koChance: % of rolls that KO
 // ohkos / ohkoedBy: [{ name, ko, chance, move, movePct, uncommonMove }], most certain first
 // takesMoveUncommon / uncommonMove: the hit needs a move on under 50% of the opponent's sets
@@ -274,6 +287,10 @@ most-used moves. It is not tuned for the team, and for a Pokémon with little
 usage it rests on few games: `usagePct` is there to weigh that, and
 `--min-usage` skips rare ones.
 
+**Ranking** is by facts first: the usage of unanswered opponents a candidate
+answers (minus any it leaves unanswered), then the net usage it moves to a
+better status, then the rough team score. Each lists what is still unanswered.
+
 **Fixes and breaks** compare with the baseline: the team with the member
 being replaced, or the five alone for an empty slot. `fixes` lists opponents
 whose status improves (unanswered → thin → covered), `breaks` those that get
@@ -283,10 +300,12 @@ worse, each with its usage.
 
 ```
 { usageFormat, rulesFormat, source, slot, replacing, format, opponents, top, extra,
-  baseline: { teamScore, with }, withoutSlot: { teamScore }, tried,
+  ranking, scoreNote, baseline: { teamScore, with, unanswered: [{ name, usagePct }] },
+  withoutSlot: { teamScore }, tried,
   skipped: [{ name, reason, as }],                     // opponents or candidates the calc can't build
   rejected: { [reason]: { count, examples: string[] } },   // e.g. "species-clause"
-  candidates: [{ name, usagePct, speed, teamScore, delta, fixedUsagePct,
+  candidates: [{ name, usagePct, speed, unansweredRemovedPct, unansweredAddedPct, stillUnanswered,
+                 fixedUsagePct, brokenUsagePct, playsMega?, teamScore, delta,
                  set: { item, ability, nature, evs, moves },
                  fixes: [{ name, usagePct, from, to }], breaks: [...] }] }
 ```

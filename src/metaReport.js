@@ -68,6 +68,9 @@ export const MOVE_SHARE_COMMON = 0.5;
 
 export const STATUS_POINTS = { covered: 1, thin: 0.5, unanswered: 0 };
 
+/** Said wherever the team score appears. */
+export const SCORE_NOTE = 'Rough tiebreaker, not validated against results: a usage-weighted count of covered (1) and thin (0.5) opponents. Read the unanswered and thin opponents first.';
+
 const round1 = n => Math.round(n * 10) / 10;
 const sum = obj => Object.values(obj ?? {}).reduce((s, v) => s + v, 0);
 
@@ -432,6 +435,29 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
     if (users.length) notableMoves[label] = users;
   }
 
+  // ── Facts first ─────────────────────────────────────────────────────────────
+  const sure = o => o.ko === 'guaranteed' || o.ko === 'likely';
+  const answeredBy = t => t.answers.filter(a => a.quality !== 'none').map(a => a.mon);
+  const summary = {
+    unanswered: threats.filter(t => t.status === 'unanswered').map(t => ({ name: t.name, usagePct: t.usagePct })),
+    thin: threats.filter(t => t.status === 'thin').map(t => ({ name: t.name, usagePct: t.usagePct, answeredBy: answeredBy(t) })),
+    // Opponents that likely or surely OHKO two or more of your Pokémon.
+    bigThreats: threats.map(t => ({ name: t.name, usagePct: t.usagePct, ohkos: t.ohkos.filter(sure) }))
+      .filter(t => t.ohkos.length >= 2)
+      .sort((a, b) => b.ohkos.length - a.ohkos.length || b.usagePct - a.usagePct),
+    // What each of your Pokémon likely or surely OHKOs, and what does that to it.
+    ohkoTable: team.map((m, y) => ({
+      name: m.name,
+      ohkos: threats.filter(t => sure({ ko: t.answers[y].ko })).map(t => t.name),
+      ohkoedBy: m.ohkoedBy.filter(sure).map(o => o.name),
+    })),
+    speed: {
+      yours: team.map(m => ({ name: m.name, speed: m.speed, fasterThanUsagePct: m.outspeedsUsagePct })),
+      // Opponents faster than every Pokémon on your team (raw speed, Choice Scarf counted).
+      fasterThanAll: threats.filter(t => t.answers.every(a => !a.outspeeds)).map(t => ({ name: t.name, speed: t.speed, usagePct: t.usagePct })),
+    },
+  };
+
   return {
     format: chaosData.info?.metagame ?? null,
     rolls,
@@ -439,7 +465,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
     top: meta.fromUsage,
     extra: meta.fromExtra,
     skipped,
-    teamScore,
+    summary,
     usageShare: { covered: round1(share.covered * 100), thin: round1(share.thin * 100), unanswered: round1(share.unanswered * 100) },
     megas: yours.filter(y => isMega(y.name)).map(y => y.name),
     megaRule,
@@ -450,5 +476,6 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
     problems: threats.filter(t => t.status !== 'covered').map(t => ({ name: t.name, usagePct: t.usagePct, status: t.status, ohkos: t.ohkos })),
     notableMoves,
     threats,
+    roughScore: { teamScore, note: SCORE_NOTE },
   };
 }
