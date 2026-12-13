@@ -12,6 +12,7 @@ agent revises and runs both again.
 |---|---|---|
 | `npm run legality -- team.txt` | Can this team be entered in the format? | Yes (GitHub, cached for a day) |
 | `npm run team-report -- team.txt` | How does it fare against the most-used Pokémon? | No |
+| `npm run import-limitless` | Build usage data for a new regulation from tournament team lists | Yes (Limitless API) |
 
 ---
 
@@ -175,3 +176,54 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 These are the Lead Selector tab's limits too (its damage functions are reused
 here), except that the Lead Selector still gives each opponent its eight
 most-used moves at once and judges on the highest roll.
+
+---
+
+## import-limitless
+
+```bash
+npm run import-limitless                                    # Reg M-D, events since 2026-12-02
+npm run import-limitless -- --weight record --top-cut 8     # weight by win rate, top 8 only
+npm run import-limitless -- --sets-out md-sets.txt          # also write an editable --extra file
+npm run team-report -- team.txt --format regmd              # then use it
+```
+
+Smogon's usage stats arrive a month behind, so a new regulation has none at
+first. This builds a usage file for it from [Limitless](https://play.limitlesstcg.com)
+tournament team lists instead, in the same shape as the Smogon files, at
+`data/limitless/limitlessvgc2026regmd.json`. `team-report` finds it there
+(`--format regmd` or the full id); the site does not download it.
+
+**Which events count.** Limitless doesn't tag a new regulation at first: Reg
+M-D events are tagged `CUSTOM`, `M-C`, or nothing. An event from `--since` on
+with team lists and at least `--min-players` (16) players is used when its
+name says the regulation ("Reg M-D", "MD", "M/D", styled Unicode included),
+or, unless `--named-only`, when its name gives no other regulation, at least
+5% of its teams (and at least 2) use a Pokémon or item the previous
+regulation banned, and at least 90% of its teams are legal under this one.
+`info.events` lists every event used and why.
+
+**Cleaning.** Players type their lists, so names are corrected where exactly
+one correction fits: natures, a species' own abilities and learnable moves
+(typos, or a unique prefix like "Dragon" → Dragon's Maw), items, and a
+species written without the forme its Mega Stone needs ("Floette" holding
+Floettite → Floette-Eternal). Every team then goes through the `legality`
+checker (stat points aside), and illegal teams, including lists typed in
+another language, are left out; `info.illegalReasons` counts why.
+
+**Spreads are assumed.** Limitless lists have no stat points. Each Pokémon
+gets the most-used spread with its nature from the bundled Smogon VGC files
+(newest first) or, failing that, one guessed from its nature (32 in the raised
+stat and the attacking stat, or HP and a defense for bulky and slow natures).
+`info.spreadSources` counts both; Pokémon the previous regulation banned are
+the ones that get guessed spreads, and `team-report` says so in its output.
+
+**Fields.** Per species: `usage` (share of teams), `count`, and counts for
+`Moves`, `Items`, `Abilities` (ids, as in the Smogon files), `Natures`,
+`Spreads`, and the top 10 `Teammates`. With `--weight record` each team counts
+by its win rate instead of 1.
+
+**Privacy and limits.** Player names, usernames and countries are never
+written: only placings and records are read. The API needs no key and allows
+50 requests per 5 minutes; the script pauses when that runs out and caches
+responses in the OS temp folder (`--refresh` skips the cache).

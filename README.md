@@ -275,7 +275,7 @@ npm run legality -- teams/sunsand.txt      # is every Pokémon, move, item, abil
 npm run team-report -- teams/sunsand.txt   # which of the most-used Pokémon does the team answer, and which not?
 ```
 
-Both accept `--format` and `--json`.
+Both accept `--format` and `--json`. For a regulation whose Smogon usage stats haven't arrived yet, `npm run import-limitless` builds usage data from tournament team lists (see the doc).
 
 ---
 

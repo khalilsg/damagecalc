@@ -131,7 +131,7 @@ const FLAT_RULES_BANNED_TAGS = ['Mythical', 'Restricted Legendary'];
  * @param {string} [opts.format]   chaos prefix / name / label; default: current VGC regulation
  * @param {boolean} [opts.refresh] bypass the disk cache
  * @param {(name: string) => string|null} [opts.resolveAlias]  site alias / typo resolver
- * @returns {Promise<{ rules, format, formats, notes: string[] }>}
+ * @returns {Promise<{ rules, format, formats, pokedex, notes: string[] }>}
  */
 export async function loadRules({ format: formatQuery, refresh = false, resolveAlias } = {}) {
   const opt = { refresh };
@@ -162,10 +162,12 @@ export async function loadRules({ format: formatQuery, refresh = false, resolveA
   if (format.mod !== 'champions')
     notes.push(`${format.name} runs on the "${format.mod}" rules snapshot; this check uses current Champions data, which may differ slightly.`);
 
+  const pokedex = evalObjectLiteral(pokedexText);
   return {
+    pokedex,
     rules: buildRules({
       format,
-      pokedex:     evalObjectLiteral(pokedexText),
+      pokedex,
       learnsets:   evalObjectLiteral(learnsetsText),
       formatsData: evalObjectLiteral(formatsDataText),
       baseItems:   parseItems(baseItemsText),
