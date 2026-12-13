@@ -1,16 +1,26 @@
 /**
  * pokebench/optimize.js
- * Optimization mode: iterate EV spreads and report meaningful thresholds.
+ * Optimization mode: find the stat-point thresholds where a KO or a survival flips.
  *
- * Offensive: All Atk/SpA values 0–32 × {Serious, Adamant/Modest}.
- *   Reports first spread that reaches each KO tier per (opponent, move).
+ * Offense: Atk or SpA 0–32 under a neutral and a boosting nature. For each
+ *   (opponent, move), the fewest points that reach each KO tier.
+ * Defense: for each opponent move, under a neutral and a boosting nature, the
+ *   cheapest HP + Def (physical hits) or HP + SpD (special hits, and Psyshock-
+ *   style moves count as physical) that survives its highest roll, searched
+ *   point by point. Also which hits are survived with nothing invested, and
+ *   which can't be survived at 32 / 32.
  *
- * Defensive: HP 0–32 × Def/SpD multiples of 4 × {Serious, Bold/Calm}.
- *   Reports first spread that allows survival of each (opponent, move).
+ * computeOptimize() returns plain data (the --json output); runOptimize()
+ * prints it as tables.
  */
 
+import { Generations, Move } from '@smogon/calc';
 import { makePokemon, runCalc, isMoveUsable, resolveSpecies, getSpeciesData } from './calc.js';
 import { renderOptimizeSection } from './render.js';
+import { usualAbility, megaAbility, weatherFor, setCount } from '../src/metaReport.js';
+import { isMega } from '../src/leadSelector/score.js';
+
+const gen = Generations.get(9);
 
 const SKIP_MOVES = new Set([
   'Protect', 'Wide Guard', 'Quick Guard', 'Tailwind', 'After You',
@@ -22,11 +32,17 @@ const SKIP_MOVES = new Set([
   'Scary Face', 'Memento', 'Healing Wish',
 ]);
 
-const KO_ORDER = ['none', '2hit-range', 'chance-2HKO', '2HKO', 'chance-OHKO', 'OHKO'];
+// Weakest to strongest.
+export const KO_TIERS = ['2hit-range', 'chance-2HKO', '2HKO', 'chance-OHKO', 'OHKO'];
+const TIER_LABEL = {
+  'OHKO': 'Guaranteed OHKO', 'chance-OHKO': 'Chance OHKO', '2HKO': 'Guaranteed 2HKO',
+  'chance-2HKO': 'Chance 2HKO', '2hit-range': '2-hit range',
+};
 
-function koStatus(r) {
+/** KO tier of one calc result, or 'none'. */
+export function koTier(r) {
   if (!r) return 'none';
-  const t = r.kochanceText;
+  const t = r.kochanceText ?? '';
   if (t.includes('guaranteed OHKO')) return 'OHKO';
   if (t.includes('OHKO'))            return 'chance-OHKO';
   if (t.includes('guaranteed 2HKO') || (t.includes('2HKO') && r.maxPct >= 50)) return '2HKO';
@@ -35,167 +51,177 @@ function koStatus(r) {
   return 'none';
 }
 
-function isBetterKO(prev, curr) {
-  return KO_ORDER.indexOf(curr) > KO_ORDER.indexOf(prev);
+const round1 = n => Math.round(n * 10) / 10;
+const BUDGET = 66;   // Champions: stat points across all stats
+const toId = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const moveName = id => gen.moves.get(toId(id))?.name ?? id;
+
+/** The defense a move hits: Psyshock and friends are special but hit Def. */
+export function defenseHit(move) {
+  try {
+    const m = new Move(gen, move);
+    if (m.overrideDefensiveStat) return m.overrideDefensiveStat;
+    return m.category === 'Physical' ? 'def' : m.category === 'Special' ? 'spd' : null;
+  } catch { return null; }
 }
 
-function koLabel(status) {
-  return { 'OHKO': 'Guaranteed OHKO', 'chance-OHKO': 'Chance OHKO', '2HKO': 'Guaranteed 2HKO', 'chance-2HKO': 'Chance 2HKO', '2hit-range': '2-hit range', none: '' }[status] ?? status;
+/**
+ * Smallest x in [lo, hi] with ok(x) true, given ok is monotonic; or null.
+ */
+function firstTrue(lo, hi, ok) {
+  if (!ok(hi)) return null;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ok(mid)) hi = mid; else lo = mid + 1;
+  }
+  return lo;
 }
 
-function getTopItems(itemsList, n) {
-  const items = itemsList.slice(0, n).map(i => i.name).filter(Boolean);
-  return items.length ? items : [undefined];
+/** Opponents with the ability they usually have (a Mega's from Showdown's data). */
+function opponentProfile(opp) {
+  const name = resolveSpecies(opp.name);
+  if (!name) return null;
+  const ability = isMega(name) ? megaAbility(name) : usualAbility(name, opp.entry ?? {});
+  const spread = opp.spreads[0] ?? { nature: 'Serious', evs: {} };
+  const item = opp.items.map(i => i.name).filter(Boolean)[0];
+  return { name, ability, spread: { nature: spread.nature, evs: spread.evs }, item, usagePct: round1((opp.usagePct ?? 0) * 100) };
 }
 
-// ── Entry point ───────────────────────────────────────────────────────────────
+/**
+ * @param {object}   userSpec   { resolvedName, nature, evs, item, ability?, moves }
+ * @param {object[]} opponents  from pokebench/chaos.js (parseOpponents / getSpecificOpponents),
+ *                              each optionally with `entry` (its usage entry, for abilities and move shares)
+ * @param {object}   [opts]
+ * @param {number}   [opts.moveShareMin=0.1]  opponent moves on fewer of its sets are left out of defense
+ * @returns {object} see docs/agent-tools.md ("PokéBench optimizer")
+ */
+export function computeOptimize(userSpec, opponents, { moveShareMin = 0.1 } = {}) {
+  const species = getSpeciesData(userSpec.resolvedName);
+  if (!species) throw new Error(`Species not found: ${userSpec.resolvedName}`);
+  const userAbility = userSpec.ability
+    ?? (isMega(userSpec.resolvedName) ? megaAbility(userSpec.resolvedName) : undefined);
+  const userWeather = weatherFor(userAbility ?? species.abilities?.[0]);
+
+  const isSpecial = (userSpec.evs.spa ?? 0) > 0 || species.baseStats.spa >= species.baseStats.atk;
+  const offStat = isSpecial ? 'spa' : 'atk';
+  const offNatures = isSpecial ? ['Serious', 'Modest'] : ['Serious', 'Adamant'];
+
+  const profiles = opponents.map(o => ({ o, p: opponentProfile(o) })).filter(x => x.p);
+  const notes = [];
+
+  // ── Offense ──
+  // The rest of the spread stays as given; a threshold "fits" if it stays within 66 points.
+  const otherPoints = Object.entries(userSpec.evs).filter(([k]) => k !== offStat).reduce((s, [, v]) => s + (v ?? 0), 0);
+  const offense = [];
+  for (const nature of offNatures) {
+    for (const { p } of profiles) {
+      const def = makePokemon(p.name, p.spread, p.item, {}, p.ability);
+      for (const move of userSpec.moves) {
+        if (SKIP_MOVES.has(moveName(move)) || !isMoveUsable(move)) continue;
+        let best = -1;
+        const steps = [];          // each point where the KO tier goes up
+        const firstPoints = {};    // every tier → fewest points (a jump can pass several)
+        for (let pts = 0; pts <= 32; pts++) {
+          const spread = { nature, evs: { ...userSpec.evs, atk: offStat === 'atk' ? pts : 0, spa: offStat === 'spa' ? pts : 0 } };
+          const atk = makePokemon(userSpec.resolvedName, spread, userSpec.item, {}, userAbility);
+          const r = runCalc(atk, def, move, { weather: userWeather });
+          const tier = koTier(r);
+          const rank = KO_TIERS.indexOf(tier);
+          if (rank > best) {
+            for (let k = best + 1; k <= rank; k++) firstPoints[KO_TIERS[k]] = pts;
+            steps.push({ points: pts, tier, minPct: round1(r.minPct), maxPct: round1(r.maxPct), fits: otherPoints + pts <= BUDGET });
+            best = rank;
+          }
+        }
+        if (steps.length) offense.push({ opponent: p.name, move: moveName(move), nature, stat: offStat, steps, firstPoints });
+      }
+    }
+  }
+
+  // ── Defense ──
+  const defense = [];
+  const alreadySurvives = [];
+  const cannotSurvive = [];
+  const NATURES = { def: ['Serious', 'Bold'], spd: ['Serious', 'Calm'] };
+  for (const { o, p } of profiles) {
+    const atk = makePokemon(p.name, p.spread, p.item, {}, p.ability);
+    const oppWeather = weatherFor(atk.ability);
+    const total = o.entry ? setCount(o.entry) : null;
+    const moves = o.moves
+      .map(m => ({ id: m.name, name: moveName(m.name), share: total ? Math.min(1, m.pct / total) : null }))
+      .filter(m => !SKIP_MOVES.has(m.name) && isMoveUsable(m.name))
+      .filter(m => m.share == null || m.share >= moveShareMin)
+      .slice(0, 10);
+    for (const m of moves) {
+      const stat = defenseHit(m.name);
+      if (!stat) continue;
+      const pct = m.share == null ? null : round1(m.share * 100);
+      const calcAt = (nature, hp, d) => {
+        const evs = { hp, atk: 0, def: stat === 'def' ? d : 0, spa: 0, spd: stat === 'spd' ? d : 0, spe: 0 };
+        return runCalc(atk, makePokemon(userSpec.resolvedName, { nature, evs }, userSpec.item, {}, userAbility), m.name, { weather: oppWeather });
+      };
+      const zero = calcAt('Serious', 0, 0);
+      if (!zero) continue;
+      if (zero.maxPct < 100) { alreadySurvives.push({ opponent: p.name, move: m.name, movePct: pct, maxPct: round1(zero.maxPct) }); continue; }
+      let anySurvive = false;
+      for (const nature of NATURES[stat]) {
+        let best = null;
+        for (let hp = 0; hp <= 32; hp++) {
+          if (best && hp >= best.total) break;               // can't beat the cheapest found
+          const d = firstTrue(0, 32, x => (calcAt(nature, hp, x)?.maxPct ?? 0) < 100);
+          if (d == null) continue;
+          if (!best || hp + d < best.total) best = { hp, [stat]: d, total: hp + d };
+        }
+        if (!best) continue;
+        anySurvive = true;
+        const r = calcAt(nature, best.hp, best[stat]);
+        defense.push({ opponent: p.name, move: m.name, movePct: pct, defStat: stat, nature,
+          hp: best.hp, points: best[stat], total: best.total, pointsLeft: BUDGET - best.total,
+          minPct: round1(r.minPct), maxPct: round1(r.maxPct) });
+      }
+      if (!anySurvive) {
+        const r = calcAt(NATURES[stat][1], 32, 32);
+        cannotSurvive.push({ opponent: p.name, move: m.name, movePct: pct, defStat: stat, minPct: round1(r.minPct), maxPct: round1(r.maxPct) });
+      }
+    }
+  }
+
+  if (profiles.some(({ o }) => !o.entry)) notes.push('Some opponents had no usage entry: default ability, and all their listed moves are used.');
+  return {
+    mon: userSpec.resolvedName,
+    item: userSpec.item ?? null,
+    ability: userAbility ?? species.abilities?.[0] ?? null,
+    moves: userSpec.moves.map(moveName),
+    opponents: profiles.map(({ p }) => ({ name: p.name, usagePct: p.usagePct, item: p.item ? gen.items.get(toId(p.item))?.name ?? p.item : null, ability: p.ability ?? null, spread: p.spread })),
+    offense: { stat: offStat, natures: offNatures, otherPoints, thresholds: offense },
+    defense: { natures: NATURES, moveShareMin, thresholds: defense, alreadySurvives, cannotSurvive },
+    notes,
+  };
+}
+
+// ── Text output ───────────────────────────────────────────────────────────────
 
 export async function runOptimize(userSpec, opponents) {
-  const userSpeciesData = getSpeciesData(userSpec.resolvedName);
-  if (!userSpeciesData) { console.error(`Species not found: ${userSpec.resolvedName}`); return; }
+  process.stderr.write('Running optimization (may take a moment)...\n');
+  const r = computeOptimize(userSpec, opponents);
 
-  const hasAtk = (userSpec.evs.atk ?? 0) > 0;
-  const isSpecial = (userSpec.evs.spa ?? 0) > 0 || userSpeciesData.baseStats.spa >= userSpeciesData.baseStats.atk;
+  console.log(`\n═══ OPTIMIZATION: OFFENSE (${r.offense.stat.toUpperCase()} 0–32) ═══\n`);
+  const off = r.offense.thresholds.flatMap(t => t.steps.map(st => ({
+    investment: `${t.nature} ${st.points} ${t.stat.toUpperCase()}${st.fits ? '' : ' (over 66)'}`, opponent: t.opponent, move: t.move,
+    damage: `${st.minPct}–${st.maxPct}%`, koTier: TIER_LABEL[st.tier],
+  })));
+  if (off.length === 0) console.log('  No new KO thresholds found across tested spreads.\n');
+  else renderOptimizeSection(off, ['Investment', 'Opponent', 'Move', 'Damage', 'KO tier']);
 
-  // ── Offensive optimization ──
-  const offNatures = isSpecial ? ['Serious', 'Modest'] : ['Serious', 'Adamant'];
-  const offStat    = isSpecial ? 'spa' : 'atk';
-
-  console.log(`\n═══ OPTIMIZATION: OFFENSE (${offStat.toUpperCase()} 0–32) ═══\n`);
-  const offThresholds = findOffensiveThresholds(userSpec, opponents, offStat, offNatures);
-  if (offThresholds.length === 0) {
-    console.log('  No new KO thresholds found across tested spreads.\n');
-  } else {
-    renderOptimizeSection(offThresholds, ['Investment', 'Opponent', 'Move', 'Damage', 'KO tier']);
-  }
-
-  // ── Defensive optimization ──
-  console.log('\n═══ OPTIMIZATION: DEFENSE (HP 0–32, Def/SpD multiples of 4) ═══\n');
-  const defThresholds = findDefensiveThresholds(userSpec, opponents);
-  if (defThresholds.length === 0) {
-    console.log('  No new survival thresholds found across tested spreads.\n');
-  } else {
-    renderOptimizeSection(defThresholds, ['Investment', 'Opponent', 'Their Move', 'Incoming', 'Survives']);
-  }
-}
-
-// ── Offensive thresholds ──────────────────────────────────────────────────────
-
-function findOffensiveThresholds(userSpec, opponents, offStat, natures) {
-  const thresholds = [];
-
-  for (const nature of natures) {
-    // Per (opponent, move): track highest KO tier seen so far
-    const bestSeen = new Map();
-
-    for (let ev = 0; ev <= 32; ev++) {
-      const spread = {
-        nature,
-        evs: { ...userSpec.evs, atk: offStat === 'atk' ? ev : 0, spa: offStat === 'spa' ? ev : 0 },
-      };
-
-      for (const opp of opponents) {
-        const resolvedOpp = resolveSpecies(opp.name);
-        if (!resolvedOpp) continue;
-
-        const oppSpreads = opp.spreads.slice(0, 5);
-        const oppItems   = getTopItems(opp.items, 3);
-        const repSpread  = oppSpreads[0] ?? { nature: 'Serious', evs: {} };
-        const repItem    = oppItems[0];
-
-        for (const moveName of userSpec.moves) {
-          if (SKIP_MOVES.has(moveName) || !isMoveUsable(moveName)) continue;
-
-          const atk = makePokemon(userSpec.resolvedName, spread, userSpec.item);
-          const def = makePokemon(resolvedOpp, repSpread, repItem);
-          const r   = runCalc(atk, def, moveName);
-          const tier = koStatus(r);
-
-          const key  = `${nature}|${resolvedOpp}|${moveName}`;
-          const prev = bestSeen.get(key) ?? 'none';
-
-          if (isBetterKO(prev, tier)) {
-            bestSeen.set(key, tier);
-            thresholds.push({
-              investment: `${nature} ${ev} ${offStat.toUpperCase()}`,
-              opponent:   resolvedOpp,
-              move:       moveName,
-              damage:     r ? `${r.minPct.toFixed(1)}–${r.maxPct.toFixed(1)}%` : '—',
-              koTier:     koLabel(tier),
-            });
-          } else {
-            bestSeen.set(key, prev === 'none' ? tier : prev);
-          }
-        }
-      }
-    }
-  }
-
-  return thresholds;
-}
-
-// ── Defensive thresholds ──────────────────────────────────────────────────────
-
-function findDefensiveThresholds(userSpec, opponents) {
-  const thresholds = [];
-
-  // Physical defense: Bold / Serious, iterate HP + Def
-  // Special defense: Calm  / Serious, iterate HP + SpD
-  const sides = [
-    { label: 'Physical', natures: ['Serious', 'Bold'],   defStat: 'def',  atkStatCategory: 'physical' },
-    { label: 'Special',  natures: ['Serious', 'Calm'],   defStat: 'spd',  atkStatCategory: 'special'  },
-  ];
-
-  process.stderr.write('Running defensive optimization (may take a moment)...\n');
-
-  for (const { label, natures, defStat } of sides) {
-    for (const nature of natures) {
-      // Per (opponent, move): did we already survive this?
-      const survived = new Set();
-
-      for (let hp = 0; hp <= 32; hp++) {
-        for (let defEV = 0; defEV <= 32; defEV += 4) {
-          const spread = {
-            nature,
-            evs: { hp, atk: 0, def: defStat === 'def' ? defEV : 0, spa: 0, spd: defStat === 'spd' ? defEV : 0, spe: 0 },
-          };
-
-          for (const opp of opponents) {
-            const resolvedOpp = resolveSpecies(opp.name);
-            if (!resolvedOpp) continue;
-
-            const oppMoves   = opp.moves.map(m => m.name).filter(m => !SKIP_MOVES.has(m) && isMoveUsable(m)).slice(0, 10);
-            const oppSpreads = opp.spreads.slice(0, 5);
-            const oppItems   = getTopItems(opp.items, 3);
-            const repSpread  = oppSpreads[0] ?? { nature: 'Adamant', evs: {} };
-            const repItem    = oppItems[0];
-
-            for (const moveName of oppMoves) {
-              const survKey = `${label}|${nature}|${resolvedOpp}|${moveName}`;
-              if (survived.has(survKey)) continue; // Already found the threshold
-
-              const atk = makePokemon(resolvedOpp, repSpread, repItem);
-              const def = makePokemon(userSpec.resolvedName, spread, userSpec.item);
-              const r   = runCalc(atk, def, moveName);
-              if (!r) continue;
-
-              if (r.maxPct < 100) {
-                // First time surviving — record the threshold
-                survived.add(survKey);
-                thresholds.push({
-                  investment: `${label} · ${nature} HP ${hp} / ${defStat.toUpperCase()} ${defEV}`,
-                  opponent:   resolvedOpp,
-                  move:       moveName,
-                  incoming:   `${r.minPct.toFixed(1)}–${r.maxPct.toFixed(1)}%`,
-                  survives:   '✓',
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  return thresholds;
+  console.log('\n═══ OPTIMIZATION: DEFENSE (cheapest HP + Def/SpD to survive the highest roll) ═══\n');
+  const def = r.defense.thresholds.map(t => ({
+    investment: `${t.nature} HP ${t.hp} / ${t.defStat === 'def' ? 'Def' : 'SpD'} ${t.points} (${t.total})`,
+    opponent: t.opponent, move: t.move, incoming: `${t.minPct}–${t.maxPct}%`, share: t.movePct == null ? '—' : `${t.movePct}%`,
+  }));
+  if (def.length === 0) console.log('  No new survival thresholds found across tested spreads.\n');
+  else renderOptimizeSection(def, ['Investment', 'Opponent', 'Their Move', 'Incoming', 'Move use']);
+  if (r.defense.cannotSurvive.length)
+    console.log(`  Not survivable at 32 HP / 32 Def or SpD: ${r.defense.cannotSurvive.map(c => `${c.opponent} ${c.move} (${c.minPct}–${c.maxPct}%)`).join(', ')}\n`);
+  if (r.defense.alreadySurvives.length)
+    console.log(`  Survived with no investment: ${r.defense.alreadySurvives.map(c => `${c.opponent} ${c.move}`).join(', ')}\n`);
 }

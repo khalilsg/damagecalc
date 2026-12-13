@@ -64,12 +64,13 @@ export function getMoveCategory(name) {
  * Build a Pokemon object from a Champions spread.
  * spread: { nature, evs: { hp, atk, def, spa, spd, spe } }  (Champions EVs)
  */
-export function makePokemon(speciesName, spread, item, boosts = {}) {
+export function makePokemon(speciesName, spread, item, boosts = {}, ability = undefined) {
   const p = new Pokemon(gen, speciesName, {
     level:  50,
     evs:    scaleEVs(spread?.evs ?? {}),
     nature: spread?.nature ?? 'Serious',
     item:   resolveItem(item),
+    ...(ability ? { ability } : {}),   // omitted: the calc's default for the species
   });
   if (Object.keys(boosts).length > 0) {
     p.boosts = { ...(p.boosts ?? {}), ...boosts };

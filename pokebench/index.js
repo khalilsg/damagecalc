@@ -7,10 +7,14 @@
  *   node pokebench/index.js --mon "Dragapult" --nature "Timid" \
  *     --evs "0/0/0/32/0/32" --month "2026-04" \
  *     --prefix "gen9championsvgc2026regmabo" --top 20
+ *
+ *   # Local usage data instead of Smogon (bundled files, or Reg M-D from tournaments):
+ *   node pokebench/index.js --mon "Incineroar" --usage regmd --optimize --json
  */
 
 import { Command } from 'commander';
 import { fetchChaosData, parseOpponents, getSpecificOpponents, getMonEntry } from './chaos.js';
+import { usageFiles, pickUsageId, loadUsage } from '../cli/lib/usageData.js';
 import { resolveSpecies, isMoveUsable } from './calc.js';
 import { runOffensiveCheck, runDefensiveCheck, runSpeedAudit } from './simulate.js';
 import { renderOffenseTable, renderDefenseTable, renderSpeedTable, renderHeader } from './render.js';
@@ -22,17 +26,20 @@ program
   .name('pb-opt')
   .description('PokéBench CLI — benchmark a Pokémon against Smogon Champions metagame data')
   .requiredOption('--mon <name>',            'Pokémon to benchmark (e.g. "Dragapult")')
-  .requiredOption('--month <YYYY-MM>',       'Smogon stats month (e.g. "2026-04")')
-  .requiredOption('--prefix <prefix>',       'Format prefix (e.g. "gen9championsvgc2026regmabo")')
+  .option('--month <YYYY-MM>',               'Smogon stats month (e.g. "2026-04"); with --prefix, fetches from Smogon')
+  .option('--prefix <prefix>',               'Format prefix (e.g. "gen9championsvgc2026regmabo")')
+  .option('--usage <id>',                    'read a local usage file instead (e.g. "regmc", or "regmd" for tournament data); no network')
   .option('--nature <nature>',               'Nature of the Pokémon',                    'Bashful')
   .option('--evs <HP/Atk/Def/SpA/SpD/Spe>', 'EV spread, Champions format (max 32/stat)', '0/0/0/0/0/0')
   .option('--item <item>',                   'Held item')
+  .option('--ability <ability>',             'Ability (default: a Mega\'s own, else the calc\'s default for the species)')
   .option('--moves <m1,m2,...>',             'Comma-separated moves (defaults to meta top moves)')
   .option('--top <n>',                       'Number of meta opponents to test against',  '20')
   .option('--opponents <p1,p2,...>',         'Specific Pokémon to check against (overrides --top)')
   .option('--test-items <i1,i2,...>',        'Test multiple items; overrides --item')
   .option('--boosts <+1 SpA,-1 Spe,...>',   'Stat stage boosts (e.g. "+2 SpA")')
   .option('--optimize',                      'Run EV optimization mode')
+  .option('--json',                          'with --optimize: print the thresholds as JSON')
   .parse(process.argv);
 
 const opts = program.opts();
@@ -65,7 +72,13 @@ function parseBoosts(str) {
   return boosts;
 }
 
-function die(msg) { console.error(`\nError: ${msg}\n`); process.exit(1); }
+function die(msg) {
+  if (opts.json) console.log(JSON.stringify({ error: msg }));
+  else console.error(`\nError: ${msg}\n`);
+  process.exit(1);
+}
+if (opts.json && !opts.optimize) die('--json is only available with --optimize.');
+if (!opts.usage && !(opts.month && opts.prefix)) die('Give --usage <id> (local data), or --month and --prefix (fetch from Smogon).');
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
@@ -78,10 +91,21 @@ function die(msg) { console.error(`\nError: ${msg}\n`); process.exit(1); }
   const resolvedName = resolveSpecies(opts.mon);
   if (!resolvedName) die(`Pokémon "${opts.mon}" not found. Check spelling.`);
 
-  // Fetch chaos data
-  let chaosData;
+  // Usage data: a local file, or fetched from Smogon
+  let chaosData, sourceLabel, source = null;
   try {
-    chaosData = await fetchChaosData(opts.month, opts.prefix);
+    if (opts.usage) {
+      const files = usageFiles();
+      const id = pickUsageId(opts.usage, files);
+      const usage = loadUsage(id, files);
+      chaosData = usage.chaos;
+      source = { id, ...usage.source };
+      sourceLabel = `${id} (local)`;
+    } else {
+      chaosData = await fetchChaosData(opts.month, opts.prefix);
+      source = { id: opts.prefix, kind: 'smogon', month: opts.month };
+      sourceLabel = `${opts.prefix} (${opts.month})`;
+    }
   } catch (e) {
     die(e.message);
   }
@@ -100,6 +124,8 @@ function die(msg) { console.error(`\nError: ${msg}\n`); process.exit(1); }
     opponents = parseOpponents(chaosData, topN);
   }
   if (opponents.length === 0) die('No opponent data found in the chaos file. Check --prefix and --month.');
+  // Keep each opponent's usage entry: its abilities and set count, for the optimizer.
+  for (const o of opponents) o.entry = getMonEntry(chaosData, o.name) ?? undefined;
 
   // Resolve user moves: explicit flag → chaos data for this mon → error
   let moves;
@@ -135,7 +161,7 @@ function die(msg) { console.error(`\nError: ${msg}\n`); process.exit(1); }
     ? opponents.map(o => o.name).join(', ')
     : `Top ${topN}`;
 
-  console.log(`
+  if (!opts.json) console.log(`
 ╔══════════════════════════════════════════════════════╗
 ║  PokéBench CLI Optimizer                             ║
 ╚══════════════════════════════════════════════════════╝
@@ -143,7 +169,7 @@ function die(msg) { console.error(`\nError: ${msg}\n`); process.exit(1); }
   Nature  : ${opts.nature}
   EVs     : ${evsStr}${boostStr}
   Moves   : ${movesStr}
-  Format  : ${opts.prefix} (${opts.month})
+  Format  : ${sourceLabel}
   Threats : ${threatsStr}
 `);
 
@@ -158,8 +184,15 @@ function die(msg) { console.error(`\nError: ${msg}\n`); process.exit(1); }
 
   // Optimization mode
   if (opts.optimize) {
-    const { runOptimize } = await import('./optimize.js');
-    await runOptimize({ ...baseSpec, item: opts.item }, opponents);
+    const { runOptimize, computeOptimize } = await import('./optimize.js');
+    const spec = { ...baseSpec, item: opts.item, ability: opts.ability };
+    if (opts.json) {
+      let out;
+      try { out = computeOptimize(spec, opponents); } catch (e) { die(e.message); }
+      console.log(JSON.stringify({ source, nature: opts.nature, evs, ...out }, null, 2));
+      return;
+    }
+    await runOptimize(spec, opponents);
     return;
   }
 

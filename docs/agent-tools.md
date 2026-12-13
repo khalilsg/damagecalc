@@ -14,6 +14,7 @@ agent revises and runs both again.
 | `npm run team-report -- team.txt` | How does it fare against the most-used Pokémon? | No |
 | `npm run partners -- Sneasler Rillaboom` | Who usually plays alongside these Pokémon? | No |
 | `npm run candidates -- team.txt --slot 4` | Which Pokémon would do most for this slot? | Yes, for legality (cached for a day) |
+| `npm run pokebench -- --mon X --usage regmd --optimize --json` | How many points flip a KO or a survival? | No with `--usage` |
 | `npm run import-limitless` | Build usage data for a new regulation from tournament team lists | Yes (Limitless API) |
 
 ---
@@ -264,6 +265,58 @@ worse, each with its usage.
 
 It takes a few seconds: the five fixed members are calculated once, and each
 candidate adds one row of calcs.
+
+---
+
+## PokéBench optimizer (`--optimize --json`)
+
+```bash
+node pokebench/index.js --mon Incineroar --nature Careful --evs 32/0/13/0/21/0 \
+  --moves "Flare Blitz,Knock Off" --usage regmd --top 20 --optimize --json
+node pokebench/index.js --mon Incineroar --month 2026-11 --prefix gen9championsvgc2026regmc --optimize   # text, from Smogon
+```
+
+`--usage` reads a local usage file (the same ids as `team-report --format`,
+including `regmd` for tournament data) instead of fetching Smogon's with
+`--month` / `--prefix`. `--ability` sets your Pokémon's ability (default: a
+Mega's own, else the calc's default). Opponents get their most-used ability.
+
+**Offense.** Your attacking stat (Atk or SpA, whichever the spread or base
+stats favor) from 0 to 32 points under a neutral and a boosting nature; the
+rest of `--evs` stays as given. For each opponent, move and nature, `steps`
+lists the points where the KO tier goes up (`2hit-range` < `chance-2HKO` <
+`2HKO` < `chance-OHKO` < `OHKO`, from the calc's KO text) and `firstPoints`
+gives the fewest points for every tier, including ones a single step jumps
+past. `fits` says whether that many points still fits in 66 with the rest of
+the spread.
+
+**Defense.** For each opponent move used on at least 10% of its sets, the
+cheapest HP + Def (physical moves, and special moves that hit Def such as
+Psyshock) or HP + SpD that survives its highest roll, under a neutral and a
+boosting nature, found point by point. `pointsLeft` is what remains of 66.
+`alreadySurvives` lists hits survived with nothing invested; `cannotSurvive`
+those not survived even at 32 HP / 32 with the boosting nature.
+
+**JSON shape**
+
+```
+{ source, nature, evs, mon, item, ability, moves, notes: string[],
+  opponents: [{ name, usagePct, item, ability, spread }],
+  offense: { stat, natures, otherPoints,
+             thresholds: [{ opponent, move, nature, stat,
+                            steps: [{ points, tier, minPct, maxPct, fits }],
+                            firstPoints: { [tier]: points } }] },
+  defense: { natures, moveShareMin,
+             thresholds: [{ opponent, move, movePct, defStat, nature, hp, points, total, pointsLeft, minPct, maxPct }],
+             alreadySurvives: [{ opponent, move, movePct, maxPct }],
+             cannotSurvive: [{ opponent, move, movePct, defStat, minPct, maxPct }] } }
+```
+
+Limits: one opponent spread and item each (its most-used); full HP, no
+Intimidate, screens, terrain or stat stages; weather only from the attacker's
+own ability. The defense search leaves your other stats at 0, so check the
+whole spread with `team-report` afterwards. The text output uses the same
+search (it used to report the first spread tried rather than the cheapest).
 
 ---
 

@@ -66,6 +66,11 @@ export const STATUS_POINTS = { covered: 1, thin: 0.5, unanswered: 0 };
 const round1 = n => Math.round(n * 10) / 10;
 const sum = obj => Object.values(obj ?? {}).reduce((s, v) => s + v, 0);
 
+/** The weather an ability sets on entry ("Sun", "Rain", …), or undefined. */
+export function weatherFor(ability) {
+  return WEATHER_ABILITIES[ability];
+}
+
 function fieldFor(attacker) {
   const weather = WEATHER_ABILITIES[attacker.ability];
   return new Field({ gameType: 'Doubles', ...(weather ? { weather } : {}) });
