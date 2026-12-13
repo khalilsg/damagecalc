@@ -37,7 +37,9 @@ import { resolveSpeciesName, resolveSpeciesExact, megaFormeFor } from './calcEng
 import { getOpponentRep } from './leadSelector/chaos.js';
 import { bestDamage, buildYourPokemon, buildOpponentPokemon, isMega } from './leadSelector/score.js';
 import { parseSets } from './parser.js';
-import { MEGA_ABILITIES } from './megaAbilities.js';
+import { megaAbility, usualAbility } from './abilities.js';
+
+export { megaAbility, usualAbility };
 
 const gen = Generations.get(9);
 const toId = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -148,14 +150,6 @@ export function threatStatus(qualities) {
 }
 
 /**
- * A Mega's ability: Showdown's (src/megaAbilities.js), since @smogon/calc has
- * placeholders for many Champions Megas; else the calc's own.
- */
-export function megaAbility(name) {
-  return MEGA_ABILITIES[name] ?? gen.species.get(toId(name))?.abilities?.[0];
-}
-
-/**
  * One of your sets, ready to calc. A base species holding its own Mega Stone
  * (Showdown's export form) is treated as the Mega, with the Mega's ability.
  */
@@ -207,17 +201,6 @@ function prepareExtra(extra) {
     });
   }
   return { opponents, skipped };
-}
-
-/**
- * The ability an opponent usually has, from the data's Abilities counts, or
- * undefined for the calc's default. A Mega always gets its Mega ability from
- * megaAbility() (tournament lists give the ability it has before Mega Evolving).
- */
-export function usualAbility(calcName, entry) {
-  if (isMega(calcName)) return megaAbility(calcName);
-  const top = Object.entries(entry.Abilities ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
-  return top ? gen.abilities.get(toId(top))?.name : undefined;
 }
 
 /** Top-N opponents from chaos data; ones the calc can't build go to `skipped`. */

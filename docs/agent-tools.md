@@ -180,8 +180,8 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 
 These are the Lead Selector tab's limits too (its damage functions are reused
 here), except that the Lead Selector still gives each opponent its eight
-most-used moves at once, the calc's default ability, and judges on the
-highest roll.
+most-used moves at once and judges on the highest roll. Both give opponents
+their most-used ability.
 
 ---
 
@@ -206,7 +206,7 @@ all of them at once: partners in every member's top 10 come first, then by
 `avgPct`, the average of the pairwise shares with unknowns counted as 0. Say
 that when quoting a core's partners.
 
-**Where the data comes from.** Smogon files keep teammates (and abilities) in
+**Where the data comes from.** Smogon files keep teammates in
 `data/chaos-extra/<prefix>.json` (CLI only: in the files the site downloads they
 would add about 50%, 207 → 309 KB gzipped across the seven files; the `count`
 field that did go into them adds 3.6%). Files built by `import-limitless`

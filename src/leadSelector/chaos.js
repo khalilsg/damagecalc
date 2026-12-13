@@ -35,15 +35,18 @@ export async function loadChaosData(prefix) {
   return data;
 }
 
+import { usualAbility } from '../abilities.js';
+
 /**
  * Get a representative set for a species from chaos data.
  *
  * @param {object} chaosData  Loaded chaos JSON
  * @param {string} speciesName  Resolved species name
- * @returns {{ name, spread, moves, item, usage } | null}
- *   spread = { nature: string, evs: { hp, atk, def, spa, spd, spe } }
- *   moves  = string[]  (top 8 by usage)
- *   item   = string | null  (most-used item)
+ * @returns {{ name, spread, moves, item, ability, usage } | null}
+ *   spread  = { nature: string, evs: { hp, atk, def, spa, spd, spe } }
+ *   moves   = string[]  (top 8 by usage)
+ *   item    = string | null  (most-used item)
+ *   ability = string | undefined  (most-used ability; a Mega's own; undefined: the calc's default)
  */
 export function getOpponentRep(chaosData, speciesName) {
   // Try exact key first, then case-insensitive
@@ -61,7 +64,9 @@ export function getOpponentRep(chaosData, speciesName) {
   const moves  = Object.keys(entry.Moves ?? {}).slice(0, 8);
   const item   = Object.keys(entry.Items ?? {})[0] ?? null;
 
-  return { name: speciesName, spread, moves, item, usage: entry.usage ?? 0 };
+  const ability = usualAbility(speciesName, entry);
+
+  return { name: speciesName, spread, moves, item, ability, usage: entry.usage ?? 0 };
 }
 
 /**

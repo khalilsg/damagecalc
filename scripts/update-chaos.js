@@ -30,13 +30,12 @@
  *   Moves     — top 8 by usage (for offensive checks + leadability signals)
  *   Spreads   — top 5 by usage (nature + EVs for defensive calcs)
  *   Items     — top 5 by usage (damage modifiers)
+ *   Abilities — the most-used one (opponents get their usual ability: Pelipper's
+ *               Drizzle, not the calc's default Keen Eye)
  *
- * Two more fields go to a separate file, data/chaos-extra/<prefix>.json,
- * outside public/ (the site doesn't use them, and teammates alone would make
- * each download about 50% larger):
- *   Teammates — top 10 by co-occurrence (the `partners` CLI command)
- *   Abilities — top 3 (team-report gives opponents their usual ability, so
- *               Pelipper has Drizzle rather than the calc's default Keen Eye)
+ * Teammates (top 10 by co-occurrence, for the `partners` CLI command) go to
+ * a separate file, data/chaos-extra/<prefix>.json, outside public/: the site
+ * doesn't use them, and they would make each download about 50% larger.
  *
  * Typical size reduction: ~85% (e.g. 4.5 MB → ~650 KB)
  */
@@ -60,7 +59,7 @@ const TOP_MOVES   = 8;
 const TOP_SPREADS = 5;
 const TOP_ITEMS   = 5;
 const TOP_TEAMMATES = 10;
-const TOP_ABILITIES = 3;
+const TOP_ABILITIES = 1;
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 
@@ -105,6 +104,7 @@ function trimEntry(info) {
     Moves:   topN(info.Moves,   TOP_MOVES),
     Spreads: topN(info.Spreads, TOP_SPREADS),
     Items:   topN(info.Items,   TOP_ITEMS),
+    Abilities: topN(info.Abilities, TOP_ABILITIES),
   };
 }
 
@@ -172,10 +172,10 @@ for (const p of prefixes) {
 
   // Trim each species
   const trimmed = { info: raw.info, data: {} };
-  const extra = { info: { ...raw.info, note: 'CLI-only fields per species: top teammates and abilities, as weighted counts. Share = count / the species\' count in the matching public/data/chaos file.' }, data: {} };
+  const extra = { info: { ...raw.info, note: 'CLI-only field per species: top teammates, as weighted counts. Share = count / the species\' count in the matching public/data/chaos file.' }, data: {} };
   for (const [name, info] of Object.entries(raw.data ?? {})) {
     trimmed.data[name] = trimEntry(info);
-    extra.data[name] = { Teammates: topN(info.Teammates, TOP_TEAMMATES), Abilities: topN(info.Abilities, TOP_ABILITIES) };
+    extra.data[name] = { Teammates: topN(info.Teammates, TOP_TEAMMATES) };
   }
   writeFileSync(join(EXTRA_DIR, `${p}.json`), JSON.stringify(extra));
 

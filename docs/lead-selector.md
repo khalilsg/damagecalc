@@ -30,6 +30,7 @@ For each opponent species, we use:
 - **Top 8 moves** by usage % — offensive threat assessment and leadability signals
 - **Top 5 spreads** (nature + EVs) — representative defensive profile
 - **Top 5 items** — damage modifiers
+- **Most-used ability** — so Pelipper has Drizzle and Sylveon Pixilate rather than @smogon/calc's default for the species. A Mega always gets its own ability from `src/megaAbilities.js` (Showdown's data), since the calc has placeholders for many Champions Megas. Files without ability data fall back to the calc's default.
 
 ---
 

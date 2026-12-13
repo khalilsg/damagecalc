@@ -26,7 +26,9 @@ import {
   SKIP_MOVES,
   LEAD_SIGNAL_WEIGHTS,
   SCORE_WEIGHTS,
+  buildOpponentPokemon,
 } from '../src/leadSelector/score.js';
+import { readFileSync } from 'node:fs';
 
 import { parseSpread, getOpponentRep } from '../src/leadSelector/chaos.js';
 
@@ -622,5 +624,34 @@ describe('getOpponentRep', () => {
     });
     const rep = getOpponentRep(chaos, 'Dragapult');
     assert.equal(rep.item, 'Choice Specs');
+  });
+});
+
+describe('opponent abilities', () => {
+  const chaos = {
+    info: {},
+    data: {
+      Pelipper: { usage: 0.1, Moves: { hurricane: 9 }, Spreads: { 'Modest:32/0/0/32/2/0': 5 }, Items: {}, Abilities: { drizzle: 99 } },
+      Incineroar: { usage: 0.3, Moves: { flareblitz: 9 }, Spreads: { 'Careful:32/0/13/0/21/0': 5 }, Items: {} },
+      'Floette-Mega': { usage: 0.1, Moves: { moonblast: 9 }, Spreads: { 'Timid:2/0/0/32/0/32': 5 }, Items: { floettite: 9 }, Abilities: { flowerveil: 99 } },
+    },
+  };
+  it('gives an opponent its most-used ability when the data has one', () => {
+    const rep = getOpponentRep(chaos, 'Pelipper');
+    assert.equal(rep.ability, 'Drizzle');
+    assert.equal(buildOpponentPokemon(rep).ability, 'Drizzle');
+  });
+  it('falls back to the calc\'s default without ability data', () => {
+    const rep = getOpponentRep(chaos, 'Incineroar');
+    assert.equal(rep.ability, undefined);
+    assert.equal(buildOpponentPokemon(rep).ability, 'Blaze');
+  });
+  it('gives a Mega Showdown\'s Mega ability, not the calc\'s placeholder', () => {
+    assert.equal(getOpponentRep(chaos, 'Floette-Mega').ability, 'Fairy Aura');
+  });
+  it('the bundled files carry the most-used ability', () => {
+    // Served to the site; Incineroar is Intimidate, not the calc's default Blaze.
+    const file = JSON.parse(readFileSync(new URL('../public/data/chaos/gen9championsvgc2026regmc.json', import.meta.url), 'utf8'));
+    assert.equal(getOpponentRep(file, 'Incineroar').ability, 'Intimidate');
   });
 });
