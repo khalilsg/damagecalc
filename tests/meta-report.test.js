@@ -292,3 +292,18 @@ describe('koLabel', () => {
     assert.equal(koLabel(0), null);
   });
 });
+
+describe('hits from uncommon moves', () => {
+  const chomp = {
+    info: {}, data: { Garchomp: { usage: 0.3, count: 100, Moves: { dragonclaw: 90, rockslide: 30 }, Spreads: { 'Adamant:2/32/0/0/0/32': 5 }, Items: { lifeorb: 5 } } },
+  };
+  const zard = parseSets('Charizard-Mega-Y @ Charizardite Y\nAbility: Drought\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Heat Wave');
+  it('flags a KO that needs a move on under half the opponent\'s sets', () => {
+    const t = buildMetaReport(zard, chomp, { top: 1 }).threats[0];
+    const a = t.answers[0];
+    assert.equal(a.takesMove, 'Rock Slide');
+    assert.equal(a.takesMovePct, 30);
+    assert.equal(a.takesMoveUncommon, true);
+    for (const o of t.ohkos) assert.deepEqual([o.move, o.movePct, o.uncommonMove], ['Rock Slide', 30, true]);
+  });
+});

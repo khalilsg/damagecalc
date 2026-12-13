@@ -121,6 +121,9 @@ quoting one.
 with its most-used ability (a Mega always has its Mega ability; with no
 ability data, the calc's default, which for Pelipper is Keen Eye, not Drizzle). It carries only the moves seen on at least
 25% of its sets (`MOVE_SHARE_MIN`), listed with their shares under `moves`.
+A hit that needs a move on fewer than half of the opponent's sets is flagged
+(`takesMoveUncommon`, and "needs Earthquake, on 30% of its sets" in the text),
+since most opponents you meet won't have it.
 Files written before `update-chaos` started storing each species' set count
 only allow an estimate of that count, which makes shares read a little high.
 An opponent the damage calc can't build is listed under `skipped`, not dropped.
@@ -174,7 +177,8 @@ prediction of win rate.
                           takesMove, takesMovePct, takesMinPct, takesMedPct, takesMaxPct,
                           takesKo, takesKoChance, outspeeds, quality }] }] }
 // ko / takesKo: "guaranteed" | "likely" | "possible" | null; koChance: % of rolls that KO
-// ohkos / ohkoedBy: [{ name, ko, chance }], most certain first
+// ohkos / ohkoedBy: [{ name, ko, chance, move, movePct, uncommonMove }], most certain first
+// takesMoveUncommon / uncommonMove: the hit needs a move on under 50% of the opponent's sets
 ```
 
 A base species holding its own Mega Stone is calculated as the Mega, as in

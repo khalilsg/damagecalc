@@ -92,7 +92,7 @@ function printText(r) {
     console.log(`    assumed moves: ${t.moves.map(m => `${m.move} ${m.pct}%`).join(', ')}`);
     const best = [...t.answers].sort((a, b) => b.maxPct - a.maxPct)[0];
     if (best?.move) console.log(`    best hit on it: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%${best.ko ? ` (${best.ko} OHKO)` : ''}`);
-    if (t.ohkos.length) console.log(`    it OHKOs: ${t.ohkos.map(o => `${o.name} (${o.ko}${o.ko === 'guaranteed' ? '' : ` ${o.chance}%`})`).join(', ')}`);
+    if (t.ohkos.length) console.log(`    it OHKOs: ${t.ohkos.map(o => `${o.name} (${o.ko}${o.ko === 'guaranteed' ? '' : ` ${o.chance}%`}${o.uncommonMove ? `, needs ${o.move}, on ${o.movePct}% of its sets` : ''})`).join(', ')}`);
     for (const a of t.answers.filter(a => a.quality !== 'none'))
       console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%${a.ko ? ` (${a.ko} OHKO)` : ''}, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${a.outspeeds ? ', faster' : ''}`);
   }

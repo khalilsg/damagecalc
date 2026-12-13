@@ -63,6 +63,8 @@ const KO    = 100;   // "OHKO"
 
 /** An opponent is assumed to carry a move only if at least this share of its sets do. */
 export const MOVE_SHARE_MIN = 0.25;
+/** Below this share, a hit is flagged as relying on an uncommon move. */
+export const MOVE_SHARE_COMMON = 0.5;
 
 export const STATUS_POINTS = { covered: 1, thin: 0.5, unanswered: 0 };
 
@@ -287,6 +289,7 @@ export function answerRow(you, opponents, rolls = 'likely') {
       ko: koLabel(hit.koChance), koChance: round1(hit.koChance * 100),
       takesMove: taken.moveName,
       takesMovePct: opp.moveShares?.find(m => m.move === taken.moveName)?.pct ?? null,
+      takesMoveUncommon: (opp.moveShares?.find(m => m.move === taken.moveName)?.pct ?? 100) < MOVE_SHARE_COMMON * 100,
       takesMinPct: round1(taken.minPct), takesMedPct: round1(taken.medPct), takesMaxPct: round1(taken.pct),
       takesKo: koLabel(taken.koChance), takesKoChance: round1(taken.koChance * 100),
       outspeeds,
@@ -295,10 +298,11 @@ export function answerRow(you, opponents, rolls = 'likely') {
   });
 }
 
-/** Who a hit can OHKO, most certain first: [{ name, ko, chance }] */
+/** Who a hit can OHKO, most certain first: [{ name, ko, chance, move, movePct, uncommonMove }] */
 function koList(rows, nameOf, chanceOf, labelOf) {
   const order = { guaranteed: 0, likely: 1, possible: 2 };
-  return rows.map((r, i) => ({ name: nameOf(r, i), ko: labelOf(r), chance: chanceOf(r) }))
+  return rows.map((r, i) => ({ name: nameOf(r, i), ko: labelOf(r), chance: chanceOf(r),
+      move: r.takesMove, movePct: r.takesMovePct, uncommonMove: r.takesMoveUncommon }))
     .filter(x => x.ko)
     .sort((a, b) => order[a.ko] - order[b.ko] || b.chance - a.chance);
 }
