@@ -87,6 +87,8 @@ export function buildOpponentPokemon(rep) {
     evs:    scaleEVs(rep.spread.evs),
     nature: rep.spread.nature,
     item:   resolveItem(rep.item),
+    // Only set when the caller knows the usual ability; otherwise the calc's default.
+    ...(rep.ability ? { ability: rep.ability } : {}),
   });
 }
 

@@ -3,7 +3,7 @@
  *
  * Find and load usage data for the CLI tools, from three places:
  *   public/data/chaos/<prefix>.json   Smogon usage, trimmed (also served by the site)
- *   data/teammates/<prefix>.json      Smogon teammates for those files (CLI only)
+ *   data/chaos-extra/<prefix>.json    Smogon teammates and abilities for those files (CLI only)
  *   data/limitless/<id>.json          usage built from tournament team lists
  *                                     (scripts/import-limitless.js), teammates included
  */
@@ -16,7 +16,7 @@ import { matchFormatId } from '../../src/formatMatch.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DATA_DIRS = [path.join(ROOT, 'public', 'data', 'chaos'), path.join(ROOT, 'data', 'limitless')];
-const MATES_DIR = path.join(ROOT, 'data', 'teammates');
+const EXTRA_DIR = path.join(ROOT, 'data', 'chaos-extra');
 
 /** id → file path for every usage file on disk. */
 export function usageFiles() {
@@ -51,17 +51,18 @@ export function newerTournamentData(files = usageFiles()) {
 }
 
 /**
- * Load a usage file. Teammates are merged in from data/teammates/ for Smogon
- * files that have one there; Limitless files carry their own.
+ * Load a usage file. Teammates and Abilities are merged in from
+ * data/chaos-extra/ for Smogon files that have one there; Limitless files
+ * carry their own.
  * @returns {{ id, chaos: { info, data }, source: object, hasTeammates: boolean }}
  */
 export function loadUsage(id, files = usageFiles()) {
   const chaos = JSON.parse(fs.readFileSync(files.get(id), 'utf8'));
   const info = chaos.info ?? {};
-  const matesFile = path.join(MATES_DIR, `${id}.json`);
-  if (info.source !== 'limitless' && fs.existsSync(matesFile)) {
-    const mates = JSON.parse(fs.readFileSync(matesFile, 'utf8')).data ?? {};
-    for (const [name, entry] of Object.entries(chaos.data)) if (mates[name]) entry.Teammates = mates[name];
+  const extraFile = path.join(EXTRA_DIR, `${id}.json`);
+  if (info.source !== 'limitless' && fs.existsSync(extraFile)) {
+    const extra = JSON.parse(fs.readFileSync(extraFile, 'utf8')).data ?? {};
+    for (const [name, entry] of Object.entries(chaos.data)) if (extra[name]) Object.assign(entry, extra[name]);
   }
   const source = info.source === 'limitless'
     ? { kind: 'limitless', teams: info.teams, events: info.events?.length ?? 0, from: info.from, to: info.to,

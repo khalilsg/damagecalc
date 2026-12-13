@@ -21,7 +21,7 @@ describe('usage files', () => {
     assert.throws(() => pickUsageId('zzz', files), /No usage data/);
   });
   it('keeps teammates out of the files the site downloads', () => {
-    // Teammates would make each download about 50% larger; they live in data/teammates/.
+    // Teammates would make each download about 50% larger; they live in data/chaos-extra/.
     for (const [id, file] of files) {
       if (id.startsWith('limitless')) continue;
       const { data } = JSON.parse(fs.readFileSync(file, 'utf8'));

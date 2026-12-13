@@ -116,7 +116,8 @@ score like any other usage, so an inflated guess moves the score; say so when
 quoting one.
 
 **Who the opponents are.** Each of the top N is its most-used spread and item,
-with the calc's default ability. It carries only the moves seen on at least
+with its most-used ability (a Mega always has its Mega ability; with no
+ability data, the calc's default, which for Pelipper is Keen Eye, not Drizzle). It carries only the moves seen on at least
 25% of its sets (`MOVE_SHARE_MIN`), listed with their shares under `moves`.
 Files written before `update-chaos` started storing each species' set count
 only allow an estimate of that count, which makes shares read a little high.
@@ -155,7 +156,7 @@ prediction of win rate.
            outspeedsUsagePct, ohkoedBy: string[] }],
   problems: [{ name, usagePct, status, ohkos: string[] }],
   notableMoves: { "Tailwind": string[], "Trick Room": string[], "Fake Out": string[], … },
-  threats: [{ name, source, usagePct, item, spread, speed, status, ohkos,   // source: "usage" | "extra"
+  threats: [{ name, source, usagePct, item, ability, spread, speed, status, ohkos,   // source: "usage" | "extra"
               moves: [{ move, pct }],             // the moves it is assumed to carry
               answers: [{ mon, move, minPct, maxPct,
                           takesMove, takesMinPct, takesMaxPct,
@@ -167,7 +168,7 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 
 **Limits — what the numbers don't see**
 
-- Each opponent is its single most-used spread and item, with its default ability, carrying only its common moves (see above)
+- Each opponent is its single most-used spread and item, with its most-used ability, carrying only its common moves (see above)
 - Best single move at full HP: no Protect, redirection, Intimidate, Helping Hand, screens, or stat stages
 - IVs are taken from the paste as written; run `legality` first, since anything but 31 is illegal
 - Weather counts only when the attacker's own ability sets it; terrain is not applied
@@ -176,7 +177,8 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 
 These are the Lead Selector tab's limits too (its damage functions are reused
 here), except that the Lead Selector still gives each opponent its eight
-most-used moves at once and judges on the highest roll.
+most-used moves at once, the calc's default ability, and judges on the
+highest roll.
 
 ---
 
@@ -201,8 +203,8 @@ all of them at once: partners in every member's top 10 come first, then by
 `avgPct`, the average of the pairwise shares with unknowns counted as 0. Say
 that when quoting a core's partners.
 
-**Where the data comes from.** Smogon files keep teammates in
-`data/teammates/<prefix>.json` (CLI only: in the files the site downloads they
+**Where the data comes from.** Smogon files keep teammates (and abilities) in
+`data/chaos-extra/<prefix>.json` (CLI only: in the files the site downloads they
 would add about 50%, 207 → 309 KB gzipped across the seven files; the `count`
 field that did go into them adds 3.6%). Files built by `import-limitless`
 carry their own `Teammates`. A usage file without teammate data is refused

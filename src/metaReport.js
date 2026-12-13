@@ -8,8 +8,9 @@
  *
  * Built on the Lead Selector's damage primitives (src/leadSelector/score.js),
  * so a single calc agrees with that tab. Modeling limits:
- *   - each opponent is its single most-used spread and item, with the calc's
- *     default ability for the species
+ *   - each opponent is its single most-used spread and item, with its most-used
+ *     ability when the data has abilities (a Mega always has its Mega ability),
+ *     else the calc's default
  *   - each opponent carries only the moves seen on at least MOVE_SHARE_MIN of
  *     its sets (the Lead Selector tab still uses its 8 most-used moves)
  *   - damage is the best single move, at full HP, with no Protect, redirection,
@@ -188,6 +189,17 @@ function prepareExtra(extra) {
   return { opponents, skipped };
 }
 
+/**
+ * The ability an opponent usually has, from the data's Abilities counts, or
+ * undefined for the calc's default. A Mega always gets its Mega ability:
+ * tournament lists give the ability it has before Mega Evolving.
+ */
+export function usualAbility(calcName, entry) {
+  if (isMega(calcName)) return undefined;
+  const top = Object.entries(entry.Abilities ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top ? gen.abilities.get(toId(top))?.name : undefined;
+}
+
 /** Top-N opponents from chaos data; ones the calc can't build go to `skipped`. */
 function prepareOpponents(chaosData, top) {
   const opponents = [];
@@ -202,7 +214,7 @@ function prepareOpponents(chaosData, top) {
     let pokemon;
     try {
       if (!calcName) throw new Error(`the damage calc has no species "${name}"`);
-      pokemon = buildOpponentPokemon({ ...rep, name: calcName });
+      pokemon = buildOpponentPokemon({ ...rep, name: calcName, ability: usualAbility(calcName, entry) });
     } catch (e) {
       skipped.push({ name, usagePct: round1(rep.usage * 100), reason: e.message, source: 'usage' });
       continue;
@@ -258,6 +270,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = 
       name: opp.name,
       usagePct: round1(opp.usage * 100),
       item: opp.item ? (gen.items.get(opp.item)?.name ?? opp.item) : null,
+      ability: opp.pokemon.ability ?? null,
       source: opp.source,
       spread: opp.spread,
       moves: opp.moveShares,

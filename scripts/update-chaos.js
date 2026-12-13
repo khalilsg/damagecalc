@@ -31,10 +31,12 @@
  *   Spreads   — top 5 by usage (nature + EVs for defensive calcs)
  *   Items     — top 5 by usage (damage modifiers)
  *
- * Teammates (top 10 by co-occurrence, for the `partners` CLI command) go to a
- * separate file, data/teammates/<prefix>.json, outside public/: the site
- * doesn't use them, and keeping them in the served file would make each
- * download about 50% larger.
+ * Two more fields go to a separate file, data/chaos-extra/<prefix>.json,
+ * outside public/ (the site doesn't use them, and teammates alone would make
+ * each download about 50% larger):
+ *   Teammates — top 10 by co-occurrence (the `partners` CLI command)
+ *   Abilities — top 3 (team-report gives opponents their usual ability, so
+ *               Pelipper has Drizzle rather than the calc's default Keen Eye)
  *
  * Typical size reduction: ~85% (e.g. 4.5 MB → ~650 KB)
  */
@@ -46,7 +48,7 @@ import { gunzipSync }               from 'zlib';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR   = join(__dirname, '..', 'public', 'data', 'chaos');
-const MATES_DIR = join(__dirname, '..', 'data', 'teammates');   // CLI only, not served
+const EXTRA_DIR = join(__dirname, '..', 'data', 'chaos-extra');   // CLI only, not served
 
 // Non-VGC formats we always want. VGC formats are auto-discovered from the
 // monthly directory listing so new regulations (regmb, regmc, …) are picked up.
@@ -58,6 +60,7 @@ const TOP_MOVES   = 8;
 const TOP_SPREADS = 5;
 const TOP_ITEMS   = 5;
 const TOP_TEAMMATES = 10;
+const TOP_ABILITIES = 3;
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 
@@ -108,7 +111,7 @@ function trimEntry(info) {
 // ── Fetch + trim + write ──────────────────────────────────────────────────────
 
 mkdirSync(OUT_DIR, { recursive: true });
-mkdirSync(MATES_DIR, { recursive: true });
+mkdirSync(EXTRA_DIR, { recursive: true });
 
 let prefixes;
 if (prefix) {
@@ -169,12 +172,12 @@ for (const p of prefixes) {
 
   // Trim each species
   const trimmed = { info: raw.info, data: {} };
-  const mates = { info: { ...raw.info, note: 'Top teammates per species, weighted co-occurrence counts. Share = count / the species\' count in the matching public/data/chaos file.' }, data: {} };
+  const extra = { info: { ...raw.info, note: 'CLI-only fields per species: top teammates and abilities, as weighted counts. Share = count / the species\' count in the matching public/data/chaos file.' }, data: {} };
   for (const [name, info] of Object.entries(raw.data ?? {})) {
     trimmed.data[name] = trimEntry(info);
-    mates.data[name] = topN(info.Teammates, TOP_TEAMMATES);
+    extra.data[name] = { Teammates: topN(info.Teammates, TOP_TEAMMATES), Abilities: topN(info.Abilities, TOP_ABILITIES) };
   }
-  writeFileSync(join(MATES_DIR, `${p}.json`), JSON.stringify(mates));
+  writeFileSync(join(EXTRA_DIR, `${p}.json`), JSON.stringify(extra));
 
   const outJson  = JSON.stringify(trimmed);
   const trimSize = outJson.length;

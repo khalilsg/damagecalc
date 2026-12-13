@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount, parseWeightedSets } from '../src/metaReport.js';
+import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount, parseWeightedSets, usualAbility } from '../src/metaReport.js';
 import { parseSets } from '../src/parser.js';
 import { Generations, Pokemon, Move, Field, calculate } from '@smogon/calc';
 
@@ -231,5 +231,25 @@ Timid Nature
   });
   it('allows top 0 only when there are extras', () => {
     assert.throws(() => buildMetaReport(team, chaos, { top: 0 }), /at least 1/);
+  });
+});
+
+describe('opponent abilities', () => {
+  const sylveon = ability => ({
+    info: { metagame: 'test' },
+    data: { Sylveon: { usage: 0.2, count: 100, Moves: { hypervoice: 90 }, Spreads: { 'Modest:32/0/0/32/2/0': 5 }, Items: {}, ...(ability ? { Abilities: ability } : {}) } },
+  });
+  const mine = parseSets('Garchomp\nAbility: Rough Skin\nEVs: 32 HP / 32 Atk / 2 Spe\nAdamant Nature\n- Earthquake');
+
+  it('uses the most common ability when the data has abilities', () => {
+    const withData = buildMetaReport(mine, sylveon({ pixilate: 95, cutecharm: 5 }), { top: 1 }).threats[0];
+    const without  = buildMetaReport(mine, sylveon(null), { top: 1 }).threats[0];
+    assert.equal(withData.ability, 'Pixilate');
+    assert.equal(without.ability, 'Cute Charm');
+    assert.ok(withData.answers[0].takesMaxPct > without.answers[0].takesMaxPct * 1.5, 'Pixilate Hyper Voice hits far harder');
+  });
+  it('keeps a Mega\'s own ability even when the data lists its pre-Mega one', () => {
+    assert.equal(usualAbility('Raichu-Mega-Y', { Abilities: { lightningrod: 10 } }), undefined);
+    assert.equal(usualAbility('Pelipper', { Abilities: { keeneye: 1, drizzle: 99 } }), 'Drizzle');
   });
 });

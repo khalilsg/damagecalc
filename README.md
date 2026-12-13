@@ -405,7 +405,7 @@ npm run update-chaos -- --month 2026-04
 npm run update-chaos -- --month 2026-04 --prefix gen9championsvgc2026regmabo3
 ```
 
-The script fetches each format from `https://www.smogon.com/stats/{month}/chaos/{prefix}-0.json`, trims each species entry to its set count and the top 8 moves, 5 spreads, and 5 items (cutting file size ~85%), and writes the result to `public/data/chaos/`. Each species' top 10 teammates go to `data/teammates/{prefix}.json` instead, for the `partners` CLI command: the site doesn't use them, and they would make each download about 50% larger. 404s (format not yet available for that month) are skipped automatically.
+The script fetches each format from `https://www.smogon.com/stats/{month}/chaos/{prefix}-0.json`, trims each species entry to its set count and the top 8 moves, 5 spreads, and 5 items (cutting file size ~85%), and writes the result to `public/data/chaos/`. Each species' top 10 teammates and top 3 abilities go to `data/chaos-extra/{prefix}.json` instead, for the CLI tools (`partners`, and opponents' usual abilities in `team-report`): the site doesn't use them, and they would make each download about 50% larger. 404s (format not yet available for that month) are skipped automatically.
 
 Default prefixes updated when no `--prefix` is given:
 
@@ -418,7 +418,7 @@ Default prefixes updated when no `--prefix` is given:
 After running, commit the updated files and push — the deploy workflow rebuilds and publishes automatically:
 
 ```bash
-git add public/data/chaos/ data/teammates/
+git add public/data/chaos/ data/chaos-extra/
 git commit -m "Update Smogon chaos data for YYYY-MM"
 git push origin main
 ```
