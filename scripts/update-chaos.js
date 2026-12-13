@@ -25,9 +25,16 @@
  *
  * What gets kept per species:
  *   usage     — float (% of teams)
+ *   count     — weighted number of sets (the sum of its Abilities counts), so
+ *               a move's share of sets is Moves[move] / count
  *   Moves     — top 8 by usage (for offensive checks + leadability signals)
  *   Spreads   — top 5 by usage (nature + EVs for defensive calcs)
  *   Items     — top 5 by usage (damage modifiers)
+ *
+ * Teammates (top 10 by co-occurrence, for the `partners` CLI command) go to a
+ * separate file, data/teammates/<prefix>.json, outside public/: the site
+ * doesn't use them, and keeping them in the served file would make each
+ * download about 50% larger.
  *
  * Typical size reduction: ~85% (e.g. 4.5 MB → ~650 KB)
  */
@@ -39,6 +46,7 @@ import { gunzipSync }               from 'zlib';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR   = join(__dirname, '..', 'public', 'data', 'chaos');
+const MATES_DIR = join(__dirname, '..', 'data', 'teammates');   // CLI only, not served
 
 // Non-VGC formats we always want. VGC formats are auto-discovered from the
 // monthly directory listing so new regulations (regmb, regmc, …) are picked up.
@@ -49,6 +57,7 @@ const STATIC_PREFIXES = [
 const TOP_MOVES   = 8;
 const TOP_SPREADS = 5;
 const TOP_ITEMS   = 5;
+const TOP_TEAMMATES = 10;
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 
@@ -86,8 +95,10 @@ function topN(obj, n) {
 }
 
 function trimEntry(info) {
+  const count = Object.values(info.Abilities ?? {}).reduce((s, v) => s + v, 0);
   return {
     usage:   info.usage   ?? 0,
+    count:   Math.round(count * 10) / 10,
     Moves:   topN(info.Moves,   TOP_MOVES),
     Spreads: topN(info.Spreads, TOP_SPREADS),
     Items:   topN(info.Items,   TOP_ITEMS),
@@ -97,6 +108,7 @@ function trimEntry(info) {
 // ── Fetch + trim + write ──────────────────────────────────────────────────────
 
 mkdirSync(OUT_DIR, { recursive: true });
+mkdirSync(MATES_DIR, { recursive: true });
 
 let prefixes;
 if (prefix) {
@@ -157,9 +169,12 @@ for (const p of prefixes) {
 
   // Trim each species
   const trimmed = { info: raw.info, data: {} };
+  const mates = { info: { ...raw.info, note: 'Top teammates per species, weighted co-occurrence counts. Share = count / the species\' count in the matching public/data/chaos file.' }, data: {} };
   for (const [name, info] of Object.entries(raw.data ?? {})) {
     trimmed.data[name] = trimEntry(info);
+    mates.data[name] = topN(info.Teammates, TOP_TEAMMATES);
   }
+  writeFileSync(join(MATES_DIR, `${p}.json`), JSON.stringify(mates));
 
   const outJson  = JSON.stringify(trimmed);
   const trimSize = outJson.length;

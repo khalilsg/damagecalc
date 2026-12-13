@@ -16,6 +16,7 @@
     "legality": "node cli/legality.js",
     "team-report": "node cli/team-report.js",
     "import-limitless": "node scripts/import-limitless.js",
+    "partners": "node cli/partners.js",
     "test:e2e": "node --test tests/*.e2e.test.js"
   },
   "dependencies": {

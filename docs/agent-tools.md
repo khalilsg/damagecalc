@@ -12,6 +12,7 @@ agent revises and runs both again.
 |---|---|---|
 | `npm run legality -- team.txt` | Can this team be entered in the format? | Yes (GitHub, cached for a day) |
 | `npm run team-report -- team.txt` | How does it fare against the most-used Pokémon? | No |
+| `npm run partners -- Sneasler Rillaboom` | Who usually plays alongside these Pokémon? | No |
 | `npm run import-limitless` | Build usage data for a new regulation from tournament team lists | Yes (Limitless API) |
 
 ---
@@ -176,6 +177,45 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 These are the Lead Selector tab's limits too (its damage functions are reused
 here), except that the Lead Selector still gives each opponent its eight
 most-used moves at once and judges on the highest roll.
+
+---
+
+## partners
+
+```bash
+node cli/partners.js Sneasler                          # its 10 most common teammates
+node cli/partners.js Sneasler Rillaboom --format regmd # for a core of up to five
+node cli/partners.js "Charizard-Mega-Y" --top 15 --json
+```
+
+Names follow the usage file ("Charizard-Mega-Y", "Indeedee-F"; case and
+punctuation don't matter). Two formes of one species are refused (Species
+Clause), and a core member's other formes are never suggested.
+
+**What the numbers mean.** Usage files keep each Pokémon's top 10 teammates as
+pairwise counts. `withEach[core]` is the share of that core member's sets that
+had the partner on the team; `null` (shown as "— (not top 10)") means the
+partner was outside that member's top 10, so somewhere below its 10th. For one
+Pokémon the list is exact. For several, the data can't say how many teams had
+all of them at once: partners in every member's top 10 come first, then by
+`avgPct`, the average of the pairwise shares with unknowns counted as 0. Say
+that when quoting a core's partners.
+
+**Where the data comes from.** Smogon files keep teammates in
+`data/teammates/<prefix>.json` (CLI only: in the files the site downloads they
+would add about 50%, 207 → 309 KB gzipped across the seven files; the `count`
+field that did go into them adds 3.6%). Files built by `import-limitless`
+carry their own `Teammates`. A usage file without teammate data is refused
+with the command that adds it.
+
+**JSON shape**
+
+```
+{ format, source, notes?: string[],
+  core: [{ name, usagePct, count }], missing: string[], noTeammates: string[],
+  method: "single" | "pairwise-average",
+  partners: [{ name, usagePct, avgPct, inEveryTop10, withEach: { [core]: pct | null } }] }
+```
 
 ---
 

@@ -273,6 +273,7 @@ Two commands for checking a drafted team from a terminal or an AI agent — see 
 ```bash
 npm run legality -- teams/sunsand.txt      # is every Pokémon, move, item, ability, and spread legal in the format?
 npm run team-report -- teams/sunsand.txt   # which of the most-used Pokémon does the team answer, and which not?
+npm run partners -- Sneasler Rillaboom      # who usually plays alongside them?
 ```
 
 Both accept `--format` and `--json`. For a regulation whose Smogon usage stats haven't arrived yet, `npm run import-limitless` builds usage data from tournament team lists (see the doc).
@@ -404,7 +405,7 @@ npm run update-chaos -- --month 2026-04
 npm run update-chaos -- --month 2026-04 --prefix gen9championsvgc2026regmabo3
 ```
 
-The script fetches each format from `https://www.smogon.com/stats/{month}/chaos/{prefix}-0.json`, trims each species entry to the top 8 moves, 5 spreads, and 5 items (cutting file size ~85%), and writes the result to `public/data/chaos/`. 404s (format not yet available for that month) are skipped automatically.
+The script fetches each format from `https://www.smogon.com/stats/{month}/chaos/{prefix}-0.json`, trims each species entry to its set count and the top 8 moves, 5 spreads, and 5 items (cutting file size ~85%), and writes the result to `public/data/chaos/`. Each species' top 10 teammates go to `data/teammates/{prefix}.json` instead, for the `partners` CLI command: the site doesn't use them, and they would make each download about 50% larger. 404s (format not yet available for that month) are skipped automatically.
 
 Default prefixes updated when no `--prefix` is given:
 
@@ -417,7 +418,7 @@ Default prefixes updated when no `--prefix` is given:
 After running, commit the updated files and push — the deploy workflow rebuilds and publishes automatically:
 
 ```bash
-git add public/data/chaos/
+git add public/data/chaos/ data/teammates/
 git commit -m "Update Smogon chaos data for YYYY-MM"
 git push origin main
 ```
