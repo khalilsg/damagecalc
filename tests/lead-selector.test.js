@@ -655,3 +655,18 @@ describe('opponent abilities', () => {
     assert.equal(getOpponentRep(file, 'Incineroar').ability, 'Intimidate');
   });
 });
+
+describe('rollStats', () => {
+  it('gives min, median, max and the share of rolls that KO', async () => {
+    const { rollStats } = await import('../src/leadSelector/score.js');
+    const rolls = [85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100];
+    assert.deepEqual(rollStats(rolls, 100), { minPct: 85, medPct: 92, maxPct: 100, koChance: 1 / 16 });
+  });
+  it('combines the hits of a multi-hit move', async () => {
+    const { rollStats } = await import('../src/leadSelector/score.js');
+    const s = rollStats([[30, 40], [30, 40], [30, 40]], 100);
+    assert.equal(s.minPct, 90);
+    assert.equal(s.maxPct, 120);
+    assert.equal(s.koChance, 7 / 8);
+  });
+});

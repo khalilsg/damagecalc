@@ -18,8 +18,9 @@
  *   - weather is applied only when the attacker's own ability sets it
  *   - Focus Sash is honored (a holder is never OHKOed); other defensive items
  *     and abilities are whatever @smogon/calc applies on its own
- *   - your damage is judged on its lowest roll, theirs on its highest, so
- *     "answers" are ones that work on every roll
+ *   - answers are judged on the likely outcome by default (rolls: 'likely':
+ *     median roll, KO when at least half the rolls KO) or, with rolls:
+ *     'strict', on your lowest roll against their highest
  *
  * Public API:
  *   buildMetaReport(yourSets, chaosData, { top, extra }) → MetaReport
@@ -85,8 +86,24 @@ function effectiveSpeed(pokemon) {
 /** A full-HP Focus Sash holder survives any single hit. */
 function sashCap(hit, defender) {
   if (defender.item !== 'Focus Sash' || hit.pct < KO) return hit;
-  return { ...hit, pct: 99.9, minPct: Math.min(hit.minPct, 99.9) };
+  return { ...hit, pct: 99.9, minPct: Math.min(hit.minPct, 99.9), medPct: Math.min(hit.medPct, 99.9), koChance: 0 };
 }
+
+/**
+ * How sure a KO is, from the share of damage rolls that KO:
+ * guaranteed (all), likely (at least half), possible (some), or null.
+ */
+export function koLabel(chance) {
+  if (!(chance > 0)) return null;
+  if (chance >= 1 - 1e-9) return 'guaranteed';
+  return chance >= 0.5 ? 'likely' : 'possible';
+}
+
+/** Roll rules: which damage figure the answer rules read, for each side. */
+export const ROLL_RULES = {
+  likely: { out: 'medPct', taken: 'medPct' },   // what usually happens (default)
+  strict: { out: 'minPct', taken: 'pct' },      // your lowest roll against their highest
+};
 
 /** chaos move ids ("closecombat") → display names the calc understands. */
 function moveName(id) {
@@ -252,22 +269,38 @@ export function prepareMeta(chaosData, { top = 40, extra = [] } = {}) {
   };
 }
 
-/** One of your Pokémon against every opponent: one answer per opponent. */
-export function answerRow(you, opponents) {
+/**
+ * One of your Pokémon against every opponent: one answer per opponent.
+ * @param {'likely'|'strict'} [rolls='likely']  see ROLL_RULES
+ */
+export function answerRow(you, opponents, rolls = 'likely') {
+  const rule = ROLL_RULES[rolls];
+  if (!rule) throw new Error(`rolls must be "likely" or "strict" (got "${rolls}").`);
   return opponents.map(opp => {
-    const hit   = sashCap(bestDamage(you.pokemon, opp.pokemon, you.moves, you.field), opp.pokemon);
-    const taken = sashCap(bestDamage(opp.pokemon, you.pokemon, opp.moves, opp.field), you.pokemon);
+    const hit   = sashCap(bestDamage(you.pokemon, opp.pokemon, you.moves, you.field, 'median'), opp.pokemon);
+    const taken = sashCap(bestDamage(opp.pokemon, you.pokemon, opp.moves, opp.field, 'median'), you.pokemon);
     const outspeeds = you.speed > opp.speed;
     return {
       mon: you.name,
       move: hit.moveName,
-      minPct: round1(hit.minPct), maxPct: round1(hit.pct),
+      minPct: round1(hit.minPct), medPct: round1(hit.medPct), maxPct: round1(hit.pct),
+      ko: koLabel(hit.koChance), koChance: round1(hit.koChance * 100),
       takesMove: taken.moveName,
-      takesMinPct: round1(taken.minPct), takesMaxPct: round1(taken.pct),
+      takesMovePct: opp.moveShares?.find(m => m.move === taken.moveName)?.pct ?? null,
+      takesMinPct: round1(taken.minPct), takesMedPct: round1(taken.medPct), takesMaxPct: round1(taken.pct),
+      takesKo: koLabel(taken.koChance), takesKoChance: round1(taken.koChance * 100),
       outspeeds,
-      quality: answerQuality({ out: hit.minPct, taken: taken.pct, outspeeds }),
+      quality: answerQuality({ out: hit[rule.out], taken: taken[rule.taken], outspeeds }),
     };
   });
+}
+
+/** Who a hit can OHKO, most certain first: [{ name, ko, chance }] */
+function koList(rows, nameOf, chanceOf, labelOf) {
+  const order = { guaranteed: 0, likely: 1, possible: 2 };
+  return rows.map((r, i) => ({ name: nameOf(r, i), ko: labelOf(r), chance: chanceOf(r) }))
+    .filter(x => x.ko)
+    .sort((a, b) => order[a.ko] - order[b.ko] || b.chance - a.chance);
 }
 
 /** Each opponent's status from every team member's row (rows[member][opponent]). */
@@ -290,16 +323,17 @@ export function scoreStatuses(statuses, opponents) {
  * @param {object}   [options]
  * @param {number}   [options.top=40]  how many of the most-used Pokémon to test against (0 with extras: extras only)
  * @param {{ set, usage }[]} [options.extra]  extra opponents with assumed usage (see parseWeightedSets)
+ * @param {'likely'|'strict'} [options.rolls='likely']  which rolls the answer rules read (ROLL_RULES)
  * @returns {MetaReport}  see docs/agent-tools.md for the shape
  */
-export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = {}) {
+export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rolls = 'likely' } = {}) {
   const meta = prepareMeta(chaosData, { top, extra });
   const { opponents, skipped } = meta;
   const yours = yourSets.map(prepareSet);
   const totalUsage = opponents.reduce((s, o) => s + o.usage, 0) || 1;
 
   // ── Every matchup ───────────────────────────────────────────────────────────
-  const rows = yours.map(you => answerRow(you, opponents));
+  const rows = yours.map(you => answerRow(you, opponents, rolls));
   const statuses = statusesFor(rows, opponents.length);
   const threats = opponents.map((opp, i) => {
     const answers = rows.map(r => r[i]);
@@ -313,7 +347,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = 
       moves: opp.moveShares,
       speed: opp.speed,
       status: statuses[i],
-      ohkos: answers.filter(a => a.takesMaxPct >= KO).map(a => a.mon),
+      ohkos: koList(answers, a => a.mon, a => a.takesKoChance, a => a.takesKo),
       answers,
     };
   });
@@ -331,7 +365,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = 
       strongAnswers: mine.filter(a => a.quality === 'strong').length,
       answersUsagePct:   weighted(a => a.quality !== 'none'),
       outspeedsUsagePct: weighted(a => a.outspeeds),
-      ohkoedBy: threats.filter((t, i) => mine[i].takesMaxPct >= KO).map(t => t.name),
+      ohkoedBy: koList(mine, (a, i) => threats[i].name, a => a.takesKoChance, a => a.takesKo),
     };
   });
 
@@ -343,6 +377,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = 
 
   return {
     format: chaosData.info?.metagame ?? null,
+    rolls,
     battles: chaosData.info?.['number of battles'] ?? null,
     top: meta.fromUsage,
     extra: meta.fromExtra,

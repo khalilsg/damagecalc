@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount, parseWeightedSets, usualAbility, megaAbility } from '../src/metaReport.js';
+import { buildMetaReport, answerQuality, threatStatus, koLabel, likelyMoves, setCount, parseWeightedSets, usualAbility, megaAbility } from '../src/metaReport.js';
 import { parseSets } from '../src/parser.js';
 import { Generations, Pokemon, Move, Field, calculate } from '@smogon/calc';
 
@@ -115,9 +115,29 @@ describe('buildMetaReport', () => {
     assert.deepEqual(r.notableMoves.Tailwind, ['Whimsicott']);
     assert.deepEqual(r.notableMoves['Fake Out'], ['Incineroar']);
   });
-  it('judges your damage on its lowest roll and theirs on its highest', () => {
+  it('judges answers on the median roll by default', () => {
+    assert.equal(r.rolls, 'likely');
     for (const t of r.threats) for (const a of t.answers)
+      assert.equal(a.quality, answerQuality({ out: a.medPct, taken: a.takesMedPct, outspeeds: a.outspeeds }), `${a.mon} vs ${t.name}`);
+  });
+  it('judges your lowest roll against their highest with rolls: strict', () => {
+    const strict = buildMetaReport(team, chaos, { top: 3, rolls: 'strict' });
+    assert.equal(strict.rolls, 'strict');
+    for (const t of strict.threats) for (const a of t.answers)
       assert.equal(a.quality, answerQuality({ out: a.minPct, taken: a.takesMaxPct, outspeeds: a.outspeeds }), `${a.mon} vs ${t.name}`);
+    assert.throws(() => buildMetaReport(team, chaos, { top: 3, rolls: 'maybe' }), /rolls must be/);
+  });
+  it('labels every OHKO as guaranteed, likely or possible, with its chance', () => {
+    for (const t of r.threats) {
+      for (const a of t.answers) {
+        assert.ok(a.minPct <= a.medPct && a.medPct <= a.maxPct);
+        if (a.takesKo === 'guaranteed') assert.ok(a.takesMinPct >= 100);
+        if (a.takesKo === 'possible') assert.ok(a.takesMaxPct >= 100 && a.takesMedPct < 100);
+        if (a.takesKo === null) assert.ok(a.takesMaxPct < 100);
+      }
+      assert.deepEqual(t.ohkos.map(o => o.name), t.answers.filter(a => a.takesKo).sort((x, y) => (x.takesKo === y.takesKo ? y.takesKoChance - x.takesKoChance : 0)).map(a => a.mon).filter(n => t.ohkos.some(o => o.name === n)));
+      for (const o of t.ohkos) assert.ok(['guaranteed', 'likely', 'possible'].includes(o.ko));
+    }
   });
   it('matches a direct calc for one matchup', () => {
     const gen = Generations.get(9);
@@ -261,5 +281,14 @@ describe('opponent abilities', () => {
     assert.deepEqual(r.megas, ['Floette-Mega']);
     const froslass = { info: {}, data: { 'Froslass-Mega': { usage: 0.2, count: 10, Moves: { blizzard: 9 }, Spreads: { 'Timid:2/0/0/32/0/32': 5 }, Items: { froslassite: 5 } } } };
     assert.equal(buildMetaReport(team, froslass, { top: 1 }).threats[0].ability, 'Snow Warning');
+  });
+});
+
+describe('koLabel', () => {
+  it('names how sure a KO is', () => {
+    assert.equal(koLabel(1), 'guaranteed');
+    assert.equal(koLabel(0.5), 'likely');
+    assert.equal(koLabel(0.0625), 'possible');
+    assert.equal(koLabel(0), null);
   });
 });

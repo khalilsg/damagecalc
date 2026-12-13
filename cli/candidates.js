@@ -34,6 +34,7 @@ program
   .option('--extra <file>', 'extra opponents with a "Weight: N%" line each, as in team-report')
   .option('--min-usage <pct>', 'only try Pokémon with at least this usage %', '0')
   .option('--limit <n>', 'how many candidates to list', '15')
+  .option('--rolls <rule>', '"likely" (median roll; default) or "strict", as in team-report', 'likely')
   .option('--json', 'print JSON instead of text')
   .option('--refresh', 'refetch Pokémon Showdown data instead of using the day-old cache')
   .parse(process.argv);
@@ -111,7 +112,7 @@ try {
     source: usage.source,
     slot,
     replacing: currentSet ? resolveSpeciesName(currentSet.name) : null,
-    ...rankCandidates({ fixedSets, currentSet, candidates, chaosData: usage.chaos, top, extra, limit }),
+    ...rankCandidates({ fixedSets, currentSet, candidates, chaosData: usage.chaos, top, extra, limit, rolls: opts.rolls }),
     rejected: Object.fromEntries(Object.entries(rejected).map(([reason, names]) => [reason, { count: names.length, examples: names.slice(0, 8) }])),
   };
 } catch (e) { die(e.message); }

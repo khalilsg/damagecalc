@@ -25,6 +25,7 @@ program
   .option('--format <id>', 'usage file id or its ending, e.g. "regmcbo3" or "regmd" (default: newest bundled Smogon format)')
   .option('--top <n>', 'how many of the most-used Pokémon to test against (0 with --extra: extras only)', '40')
   .option('--extra <file>', 'extra opponents: Showdown-paste sets, each with a "Weight: N%" line (assumed share of teams)')
+  .option('--rolls <rule>', '"likely" (median roll; default) or "strict" (your lowest roll against their highest)', 'likely')
   .option('--json', 'print JSON instead of text')
   .option('--all', 'text mode: list every opponent, not only the problem ones')
   .parse(process.argv);
@@ -59,7 +60,7 @@ let report;
 try {
   const sets = parseSets(text);
   if (sets.length === 0) die('No Pokémon found in the paste.');
-  report = buildMetaReport(sets, chaos, { top, extra });
+  report = buildMetaReport(sets, chaos, { top, extra, rolls: opts.rolls });
 } catch (e) { die(e.message); }
 
 report.source = usage.source;
@@ -79,10 +80,10 @@ function printText(r) {
   console.log(`Team score: ${r.teamScore}/100   covered ${r.usageShare.covered}% · thin ${r.usageShare.thin}% · unanswered ${r.usageShare.unanswered}% (share of the opponents' combined usage)`);
 
   console.log('\nYour team');
-  console.log(`  ${pad('Pokémon', 20)}${pad('Spe', 5)}${pad('answers', 9)}${pad('strong', 8)}${pad('faster than', 13)}OHKOed by`);
+  console.log(`  ${pad('Pokémon', 20)}${pad('Spe', 5)}${pad('answers', 9)}${pad('strong', 8)}${pad('faster than', 13)}OHKOed by (guaranteed / likely / possible)`);
   const n = r.threats.length;
   for (const m of r.team)
-    console.log(`  ${pad(m.name, 20)}${pad(m.speed, 5)}${pad(`${m.answers}/${n}`, 9)}${pad(m.strongAnswers, 8)}${pad(`${m.outspeedsUsagePct}%`, 13)}${m.ohkoedBy.length}`);
+    console.log(`  ${pad(m.name, 20)}${pad(m.speed, 5)}${pad(`${m.answers}/${n}`, 9)}${pad(m.strongAnswers, 8)}${pad(`${m.outspeedsUsagePct}%`, 13)}${['guaranteed', 'likely', 'possible'].map(k => m.ohkoedBy.filter(o => o.ko === k).length).join(' / ')}`);
 
   const list = opts.all ? r.threats : r.threats.filter(t => t.status !== 'covered');
   console.log(`\n${opts.all ? 'All opponents' : `Problem opponents (${list.length})`}`);
@@ -90,10 +91,10 @@ function printText(r) {
     console.log(`  ${t.name}${t.source === 'extra' ? ' (extra)' : ''} — ${t.usagePct}% ${t.source === 'extra' ? 'assumed ' : ''}usage, ${t.status}${t.item ? `, ${t.item}` : ''}, Spe ${t.speed}`);
     console.log(`    assumed moves: ${t.moves.map(m => `${m.move} ${m.pct}%`).join(', ')}`);
     const best = [...t.answers].sort((a, b) => b.maxPct - a.maxPct)[0];
-    if (best?.move) console.log(`    best hit: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%`);
-    if (t.ohkos.length) console.log(`    can OHKO (on its highest roll): ${t.ohkos.join(', ')}`);
+    if (best?.move) console.log(`    best hit on it: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%${best.ko ? ` (${best.ko} OHKO)` : ''}`);
+    if (t.ohkos.length) console.log(`    it OHKOs: ${t.ohkos.map(o => `${o.name} (${o.ko}${o.ko === 'guaranteed' ? '' : ` ${o.chance}%`})`).join(', ')}`);
     for (const a of t.answers.filter(a => a.quality !== 'none'))
-      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${a.outspeeds ? ', faster' : ''}`);
+      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%${a.ko ? ` (${a.ko} OHKO)` : ''}, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${a.outspeeds ? ', faster' : ''}`);
   }
 
   if (Object.keys(r.notableMoves).length) {
@@ -108,5 +109,7 @@ function printText(r) {
     console.log(`\nOpponent spreads are assumed: tournament team lists have no stat points. ${100 - guessed}% were borrowed from Smogon usage files, ${guessed}% guessed from the nature (mostly Pokémon the last regulation banned).`);
   }
   for (const n of r.notes ?? []) console.log(`\nNote: ${n}`);
-  console.log('\nYour damage is judged on its lowest roll, theirs on its highest. Limits: docs/agent-tools.md');
+  console.log(r.rolls === 'strict'
+    ? '\nAnswers judged strictly: your lowest roll against their highest. Limits: docs/agent-tools.md'
+    : '\nAnswers judged on the likely outcome (median roll; an OHKO counts when at least half the rolls KO). --rolls strict for worst case. Limits: docs/agent-tools.md');
 }

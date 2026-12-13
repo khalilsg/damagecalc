@@ -84,10 +84,10 @@ const describeSet = set => ({ item: set.item ?? null, ability: set.ability ?? nu
  *   fixes/breaks compare with the baseline team (current member, or the
  *   fixed members alone for an empty slot).
  */
-export function rankCandidates({ fixedSets, currentSet = null, candidates, chaosData, top = 40, extra = [], limit = 15 }) {
+export function rankCandidates({ fixedSets, currentSet = null, candidates, chaosData, top = 40, extra = [], limit = 15, rolls = 'likely' }) {
   const meta = prepareMeta(chaosData, { top, extra });
   const { opponents } = meta;
-  const fixedRows = fixedSets.map(set => answerRow(prepareSet(set), opponents));
+  const fixedRows = fixedSets.map(set => answerRow(prepareSet(set), opponents, rolls));
 
   const fixedOnly = fixedRows.length ? statusesFor(fixedRows, opponents.length) : opponents.map(() => 'unanswered');
   const withoutSlot = scoreStatuses(fixedOnly, opponents);
@@ -95,7 +95,7 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
   let baselineStatuses = fixedOnly;
   let baselineScore = withoutSlot.teamScore;
   if (currentSet) {
-    const row = answerRow(prepareSet(currentSet), opponents);
+    const row = answerRow(prepareSet(currentSet), opponents, rolls);
     baselineStatuses = statusesFor([...fixedRows, row], opponents.length);
     baselineScore = scoreStatuses(baselineStatuses, opponents).teamScore;
   }
@@ -105,7 +105,7 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
   for (const { name, set, usage } of candidates) {
     let you;
     try { you = prepareSet(set); } catch (e) { skipped.push({ name, reason: e.message, as: 'candidate' }); continue; }
-    const row = answerRow(you, opponents);
+    const row = answerRow(you, opponents, rolls);
     const statuses = statusesFor([...fixedRows, row], opponents.length);
     const { teamScore } = scoreStatuses(statuses, opponents);
     const change = dir => opponents
@@ -126,6 +126,7 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
 
   return {
     format: chaosData.info?.metagame ?? null,
+    rolls,
     opponents: opponents.length,
     top: meta.fromUsage,
     extra: meta.fromExtra,

@@ -125,17 +125,27 @@ Files written before `update-chaos` started storing each species' set count
 only allow an estimate of that count, which makes shares read a little high.
 An opponent the damage calc can't build is listed under `skipped`, not dropped.
 
-**How an opponent is judged.** For each of your Pokémon against each opponent.
-Your damage is its **lowest** roll and theirs is its **highest**, so an answer
-works on every roll:
+**Rolls and KO labels.** Every hit is reported as min, median and max % of
+the target's HP, plus the share of its 16 damage rolls that KO (multi-hit
+moves combine their hits). A KO is **guaranteed** (every roll), **likely**
+(at least half), or **possible** (at least one). `ohkos` and `ohkoedBy` list
+each KO with its label and chance.
+
+**How an opponent is judged.** For each of your Pokémon against each
+opponent, using the **likely** outcome on both sides by default
+(`--rolls likely`): your OHKO counts when at least half your rolls KO, you
+survive when fewer than half of theirs KO you, and "deals ≥50%" reads the
+median roll. Why: the earlier rule read your lowest roll against their
+highest, which is biased against your team (a 1-in-16 kill on you counted,
+a 15-in-16 kill by you didn't), so close matchups always went to the
+opponent. `--rolls strict` keeps that worst case for when you want answers
+that hold on every roll.
 
 | Answer | Rule |
 |---|---|
 | **strong** | OHKOs it and either moves first or survives its best hit — or deals ≥50% while taking under 50% |
 | **ok** | deals ≥50% and survives its best hit |
 | none | anything else |
-
-`ohkos` and `ohkoedBy` list the KOs that happen on the attacker's highest roll.
 
 | Opponent status | Rule | Score |
 |---|---|---|
@@ -150,19 +160,21 @@ prediction of win rate.
 **JSON shape**
 
 ```
-{ format, battles, top, extra, teamScore,         // top: usage opponents; extra: --extra opponents
+{ format, rolls, battles, top, extra, teamScore,         // top: usage opponents; extra: --extra opponents
   skipped: [{ name, usagePct, reason, source }],  // opponents the calc can't build
   usageShare: { covered, thin, unanswered },      // % of top-N usage
   megas: string[],
   team: [{ name, speed, answers, strongAnswers, answersUsagePct,
-           outspeedsUsagePct, ohkoedBy: string[] }],
-  problems: [{ name, usagePct, status, ohkos: string[] }],
+           outspeedsUsagePct, ohkoedBy: [{ name, ko, chance }] }],
+  problems: [{ name, usagePct, status, ohkos: [{ name, ko, chance }] }],
   notableMoves: { "Tailwind": string[], "Trick Room": string[], "Fake Out": string[], … },
   threats: [{ name, source, usagePct, item, ability, spread, speed, status, ohkos,   // source: "usage" | "extra"
               moves: [{ move, pct }],             // the moves it is assumed to carry
-              answers: [{ mon, move, minPct, maxPct,
-                          takesMove, takesMinPct, takesMaxPct,
-                          outspeeds, quality }] }] }
+              answers: [{ mon, move, minPct, medPct, maxPct, ko, koChance,
+                          takesMove, takesMovePct, takesMinPct, takesMedPct, takesMaxPct,
+                          takesKo, takesKoChance, outspeeds, quality }] }] }
+// ko / takesKo: "guaranteed" | "likely" | "possible" | null; koChance: % of rolls that KO
+// ohkos / ohkoedBy: [{ name, ko, chance }], most certain first
 ```
 
 A base species holding its own Mega Stone is calculated as the Mega, as in

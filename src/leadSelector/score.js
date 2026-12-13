@@ -95,12 +95,43 @@ export function buildOpponentPokemon(rep) {
 // ── Damage calculation ────────────────────────────────────────────────────────
 
 /**
- * Find the move that deals the highest max damage from attacker → defender.
- * Returns { pct: number (max damage %), moveName: string | null }.
- * `field` defaults to a plain Doubles field; pass one to add weather etc.
+ * Spread of one calc's damage as % of the defender's HP.
+ * `dmg` is @smogon/calc's result.damage: one number, 16 rolls, or (multi-hit
+ * moves such as Dragon Darts) one array of rolls per hit, each hit rolling
+ * independently. Every roll is equally likely.
+ * @returns {{ minPct, medPct, maxPct, koChance }}  koChance: share of outcomes that reach 100%
  */
-export function bestDamage(attacker, defender, moves, field = FIELD) {
-  let best = { pct: 0, minPct: 0, moveName: null };
+export function rollStats(dmg, hp) {
+  const hits = Array.isArray(dmg) && Array.isArray(dmg[0]) ? dmg : [Array.isArray(dmg) ? dmg : [dmg]];
+  // Distribution of total damage: Map(total → probability), built hit by hit.
+  let dist = new Map([[0, 1]]);
+  for (const rolls of hits) {
+    const next = new Map();
+    const p = 1 / rolls.length;
+    for (const [sum, prob] of dist) for (const r of rolls) next.set(sum + r, (next.get(sum + r) ?? 0) + prob * p);
+    dist = next;
+  }
+  const totals = [...dist.entries()].sort((a, b) => a[0] - b[0]);
+  let acc = 0, median = totals[totals.length - 1][0], ko = 0;
+  for (const [sum, prob] of totals) {
+    if (acc < 0.5 && acc + prob >= 0.5) median = sum;
+    acc += prob;
+    if (sum >= hp) ko += prob;
+  }
+  const pct = v => (v / hp) * 100;
+  return { minPct: pct(totals[0][0]), medPct: pct(median), maxPct: pct(totals[totals.length - 1][0]), koChance: Math.min(1, ko) };
+}
+
+/**
+ * Find the move that deals the most damage from attacker → defender.
+ * Returns { pct (max %), minPct, medPct, koChance, moveName }.
+ * `field` defaults to a plain Doubles field; pass one to add weather etc.
+ * `rank` picks the move by its highest roll ('max', what the Lead Selector
+ * uses) or by its median roll ('median').
+ */
+export function bestDamage(attacker, defender, moves, field = FIELD, rank = 'max') {
+  let best = { pct: 0, minPct: 0, medPct: 0, koChance: 0, moveName: null };
+  const key = b => (rank === 'median' ? b.medPct : b.pct);
   for (const moveName of moves) {
     if (SKIP_MOVES.has(moveName)) continue;
     try {
@@ -109,22 +140,9 @@ export function bestDamage(attacker, defender, moves, field = FIELD) {
       const result = calculate(gen, attacker, defender, move, field);
       if (result.desc().includes('No damage')) continue;
 
-      const dmg = result.damage;
-      const hp  = defender.stats.hp;
-      let maxDmg, minDmg;
-      if (Array.isArray(dmg) && Array.isArray(dmg[0])) {
-        // Multi-hit (e.g. Dragon Darts, Population Bomb): sum min/max across all hits
-        maxDmg = dmg.reduce((sum, hit) => sum + hit[hit.length - 1], 0);
-        minDmg = dmg.reduce((sum, hit) => sum + hit[0], 0);
-      } else {
-        const rolls = Array.isArray(dmg) ? dmg : [dmg];
-        maxDmg = rolls[rolls.length - 1];
-        minDmg = rolls[0];
-      }
-
-      const pct    = (maxDmg / hp) * 100;
-      const minPct = (minDmg / hp) * 100;
-      if (pct > best.pct) best = { pct, minPct, moveName };
+      const s = rollStats(result.damage, defender.stats.hp);
+      const cand = { pct: s.maxPct, minPct: s.minPct, medPct: s.medPct, koChance: s.koChance, moveName };
+      if (key(cand) > key(best)) best = cand;
     } catch { /* skip unrecognized moves */ }
   }
   return best;
