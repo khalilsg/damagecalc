@@ -13,6 +13,7 @@ agent revises and runs both again.
 | `npm run legality -- team.txt` | Can this team be entered in the format? | Yes (GitHub, cached for a day) |
 | `npm run team-report -- team.txt` | How does it fare against the most-used Pokémon? | No |
 | `npm run partners -- Sneasler Rillaboom` | Who usually plays alongside these Pokémon? | No |
+| `npm run candidates -- team.txt --slot 4` | Which Pokémon would do most for this slot? | Yes, for legality (cached for a day) |
 | `npm run import-limitless` | Build usage data for a new regulation from tournament team lists | Yes (Limitless API) |
 
 ---
@@ -219,6 +220,50 @@ with the command that adds it.
   method: "single" | "pairwise-average",
   partners: [{ name, usagePct, avgPct, inEveryTop10, withEach: { [core]: pct | null } }] }
 ```
+
+---
+
+## candidates
+
+```bash
+node cli/candidates.js team.txt --slot 4                   # replace the member in slot 4
+node cli/candidates.js five.txt                            # fill the sixth slot of a five-Pokémon team
+node cli/candidates.js team.txt --slot 6 --format regmd --min-usage 1 --limit 20 --json
+```
+
+Tries every Pokémon in the usage file on its most-used set, keeps the ones
+the legality checker accepts next to the other five (format banlist, Species
+Clause, Item Clause), runs each through the same meta report as
+`team-report`, and ranks them by team score. `--extra` works as in
+`team-report`. The legality format follows the usage file (`--rules` to
+override); `limitlessvgc2026regmd` checks against Reg M-D.
+
+**A candidate's set** is its top spread, its most-used item that the team
+doesn't already hold (none if all are taken; a Mega must keep its own stone),
+its usual ability (a Mega's from `src/megaAbilities.js`), and its four
+most-used moves. It is not tuned for the team, and for a Pokémon with little
+usage it rests on few games: `usagePct` is there to weigh that, and
+`--min-usage` skips rare ones.
+
+**Fixes and breaks** compare with the baseline: the team with the member
+being replaced, or the five alone for an empty slot. `fixes` lists opponents
+whose status improves (unanswered → thin → covered), `breaks` those that get
+worse, each with its usage.
+
+**JSON shape**
+
+```
+{ usageFormat, rulesFormat, source, slot, replacing, format, opponents, top, extra,
+  baseline: { teamScore, with }, withoutSlot: { teamScore }, tried,
+  skipped: [{ name, reason, as }],                     // opponents or candidates the calc can't build
+  rejected: { [reason]: { count, examples: string[] } },   // e.g. "species-clause"
+  candidates: [{ name, usagePct, speed, teamScore, delta, fixedUsagePct,
+                 set: { item, ability, nature, evs, moves },
+                 fixes: [{ name, usagePct, from, to }], breaks: [...] }] }
+```
+
+It takes a few seconds: the five fixed members are calculated once, and each
+candidate adds one row of calcs.
 
 ---
 

@@ -17,6 +17,7 @@
     "team-report": "node cli/team-report.js",
     "import-limitless": "node scripts/import-limitless.js",
     "partners": "node cli/partners.js",
+    "candidates": "node cli/candidates.js",
     "update-mega-abilities": "node scripts/update-mega-abilities.js",
     "test:e2e": "node --test tests/*.e2e.test.js"
   },

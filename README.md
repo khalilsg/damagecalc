@@ -274,6 +274,7 @@ Two commands for checking a drafted team from a terminal or an AI agent — see 
 npm run legality -- teams/sunsand.txt      # is every Pokémon, move, item, ability, and spread legal in the format?
 npm run team-report -- teams/sunsand.txt   # which of the most-used Pokémon does the team answer, and which not?
 npm run partners -- Sneasler Rillaboom      # who usually plays alongside them?
+npm run candidates -- teams/sunsand.txt --slot 1   # which Pokémon would do most in slot 1?
 ```
 
 Both accept `--format` and `--json`. For a regulation whose Smogon usage stats haven't arrived yet, `npm run import-limitless` builds usage data from tournament team lists (see the doc).
