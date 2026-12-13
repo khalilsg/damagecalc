@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount, parseWeightedSets, usualAbility } from '../src/metaReport.js';
+import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount, parseWeightedSets, usualAbility, megaAbility } from '../src/metaReport.js';
 import { parseSets } from '../src/parser.js';
 import { Generations, Pokemon, Move, Field, calculate } from '@smogon/calc';
 
@@ -249,7 +249,17 @@ describe('opponent abilities', () => {
     assert.ok(withData.answers[0].takesMaxPct > without.answers[0].takesMaxPct * 1.5, 'Pixilate Hyper Voice hits far harder');
   });
   it('keeps a Mega\'s own ability even when the data lists its pre-Mega one', () => {
-    assert.equal(usualAbility('Raichu-Mega-Y', { Abilities: { lightningrod: 10 } }), undefined);
+    assert.equal(usualAbility('Raichu-Mega-Y', { Abilities: { lightningrod: 10 } }), 'No Guard');
     assert.equal(usualAbility('Pelipper', { Abilities: { keeneye: 1, drizzle: 99 } }), 'Drizzle');
+  });
+  it('uses Showdown\'s ability for Champions Megas the calc has placeholders for', () => {
+    // @smogon/calc 0.11 says Flower Veil and Surge Surfer.
+    assert.equal(megaAbility('Floette-Mega'), 'Fairy Aura');
+    assert.equal(megaAbility('Raichu-Mega-Y'), 'No Guard');
+    assert.equal(megaAbility('Charizard-Mega-Y'), 'Drought');
+    const r = buildMetaReport(parseSets('Floette-Eternal @ Floettite\nAbility: Flower Veil\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Moonblast'), chaos, { top: 1 });
+    assert.deepEqual(r.megas, ['Floette-Mega']);
+    const froslass = { info: {}, data: { 'Froslass-Mega': { usage: 0.2, count: 10, Moves: { blizzard: 9 }, Spreads: { 'Timid:2/0/0/32/0/32': 5 }, Items: { froslassite: 5 } } } };
+    assert.equal(buildMetaReport(team, froslass, { top: 1 }).threats[0].ability, 'Snow Warning');
   });
 });

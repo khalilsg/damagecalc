@@ -24,6 +24,12 @@
  * Public API:
  *   buildMetaReport(yourSets, chaosData, { top, extra }) → MetaReport
  *   parseWeightedSets(text) → [{ set, usage }]   (the --extra file format)
+ * Building blocks (used by src/candidates.js to avoid recomputing the team):
+ *   prepareSet(set) → one of your Pokémon, ready to calc
+ *   prepareMeta(chaosData, { top, extra }) → { opponents, skipped, fromUsage, fromExtra }
+ *   answerRow(you, opponents) → that Pokémon's answer to each opponent
+ *   statusesFor(rows) → each opponent's status, given every member's row
+ *   scoreStatuses(statuses, opponents) → { teamScore, share }
  */
 
 import { Generations, Field } from '@smogon/calc';
@@ -31,6 +37,7 @@ import { resolveSpeciesName, resolveSpeciesExact, megaFormeFor } from './calcEng
 import { getOpponentRep } from './leadSelector/chaos.js';
 import { bestDamage, buildYourPokemon, buildOpponentPokemon, isMega } from './leadSelector/score.js';
 import { parseSets } from './parser.js';
+import { MEGA_ABILITIES } from './megaAbilities.js';
 
 const gen = Generations.get(9);
 const toId = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -136,15 +143,23 @@ export function threatStatus(qualities) {
 }
 
 /**
+ * A Mega's ability: Showdown's (src/megaAbilities.js), since @smogon/calc has
+ * placeholders for many Champions Megas; else the calc's own.
+ */
+export function megaAbility(name) {
+  return MEGA_ABILITIES[name] ?? gen.species.get(toId(name))?.abilities?.[0];
+}
+
+/**
  * One of your sets, ready to calc. A base species holding its own Mega Stone
  * (Showdown's export form) is treated as the Mega, with the Mega's ability.
  */
-function prepareYours(set) {
+export function prepareSet(set) {
   let name = resolveSpeciesName(set.name);
   const mega = isMega(name) ? null : megaFormeFor(name, set.item);
   if (mega) name = mega;
   // A Mega's paste often lists its pre-Mega ability; in battle it has the Mega's.
-  const ability = isMega(name) ? gen.species.get(toId(name))?.abilities?.[0] ?? set.ability : set.ability;
+  const ability = isMega(name) ? megaAbility(name) ?? set.ability : set.ability;
   const pokemon = buildYourPokemon({ ...set, ability }, name);
   return { name, pokemon, moves: (set.moves ?? []).filter(Boolean), speed: effectiveSpeed(pokemon), field: fieldFor(pokemon) };
 }
@@ -174,7 +189,7 @@ function prepareExtra(extra) {
   const skipped = [];
   for (const { set, usage } of extra) {
     let you;
-    try { you = prepareYours(set); } catch (e) {
+    try { you = prepareSet(set); } catch (e) {
       skipped.push({ name: set.name, usagePct: round1(usage * 100), reason: e.message, source: 'extra' });
       continue;
     }
@@ -191,11 +206,11 @@ function prepareExtra(extra) {
 
 /**
  * The ability an opponent usually has, from the data's Abilities counts, or
- * undefined for the calc's default. A Mega always gets its Mega ability:
- * tournament lists give the ability it has before Mega Evolving.
+ * undefined for the calc's default. A Mega always gets its Mega ability from
+ * megaAbility() (tournament lists give the ability it has before Mega Evolving).
  */
 export function usualAbility(calcName, entry) {
-  if (isMega(calcName)) return undefined;
+  if (isMega(calcName)) return megaAbility(calcName);
   const top = Object.entries(entry.Abilities ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   return top ? gen.abilities.get(toId(top))?.name : undefined;
 }
@@ -231,6 +246,57 @@ function prepareOpponents(chaosData, top) {
 }
 
 /**
+ * The opponents a team is tested against: the top N of a usage file plus any
+ * extras. Throws on a bad `top` or when there are no opponents at all.
+ */
+export function prepareMeta(chaosData, { top = 40, extra = [] } = {}) {
+  const minTop = extra.length ? 0 : 1;
+  if (!Number.isInteger(top) || top < minTop) throw new Error(`top must be a whole number of at least ${minTop} (got ${top}).`);
+  const fromUsage = top > 0 ? prepareOpponents(chaosData, top) : { opponents: [], skipped: [] };
+  const fromExtra = prepareExtra(extra);
+  const opponents = [...fromUsage.opponents, ...fromExtra.opponents];
+  if (opponents.length === 0) throw new Error('No opponents to test against.');
+  return {
+    opponents,
+    skipped: [...fromUsage.skipped, ...fromExtra.skipped],
+    fromUsage: fromUsage.opponents.length,
+    fromExtra: fromExtra.opponents.length,
+  };
+}
+
+/** One of your Pokémon against every opponent: one answer per opponent. */
+export function answerRow(you, opponents) {
+  return opponents.map(opp => {
+    const hit   = sashCap(bestDamage(you.pokemon, opp.pokemon, you.moves, you.field), opp.pokemon);
+    const taken = sashCap(bestDamage(opp.pokemon, you.pokemon, opp.moves, opp.field), you.pokemon);
+    const outspeeds = you.speed > opp.speed;
+    return {
+      mon: you.name,
+      move: hit.moveName,
+      minPct: round1(hit.minPct), maxPct: round1(hit.pct),
+      takesMove: taken.moveName,
+      takesMinPct: round1(taken.minPct), takesMaxPct: round1(taken.pct),
+      outspeeds,
+      quality: answerQuality({ out: hit.minPct, taken: taken.pct, outspeeds }),
+    };
+  });
+}
+
+/** Each opponent's status from every team member's row (rows[member][opponent]). */
+export function statusesFor(rows, opponentCount = rows[0]?.length ?? 0) {
+  return Array.from({ length: opponentCount }, (_, i) => threatStatus(rows.map(r => r[i].quality)));
+}
+
+/** Team score (0–100) and usage shares from opponent statuses. */
+export function scoreStatuses(statuses, opponents) {
+  const totalUsage = opponents.reduce((s, o) => s + o.usage, 0) || 1;
+  const share = { covered: 0, thin: 0, unanswered: 0 };
+  statuses.forEach((st, i) => { share[st] += opponents[i].usage / totalUsage; });
+  const teamScore = Math.round(100 * (share.covered * STATUS_POINTS.covered + share.thin * STATUS_POINTS.thin));
+  return { teamScore, share };
+}
+
+/**
  * @param {object[]} yourSets   Parsed sets from parseSets()
  * @param {object}   chaosData  Trimmed chaos JSON ({ info, data })
  * @param {object}   [options]
@@ -239,33 +305,16 @@ function prepareOpponents(chaosData, top) {
  * @returns {MetaReport}  see docs/agent-tools.md for the shape
  */
 export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = {}) {
-  const minTop = extra.length ? 0 : 1;
-  if (!Number.isInteger(top) || top < minTop) throw new Error(`top must be a whole number of at least ${minTop} (got ${top}).`);
-
-  const yours = yourSets.map(prepareYours);
-  const fromUsage = top > 0 ? prepareOpponents(chaosData, top) : { opponents: [], skipped: [] };
-  const fromExtra = prepareExtra(extra);
-  const opponents = [...fromUsage.opponents, ...fromExtra.opponents];
-  const skipped   = [...fromUsage.skipped, ...fromExtra.skipped];
-  if (opponents.length === 0) throw new Error('No opponents to test against.');
+  const meta = prepareMeta(chaosData, { top, extra });
+  const { opponents, skipped } = meta;
+  const yours = yourSets.map(prepareSet);
   const totalUsage = opponents.reduce((s, o) => s + o.usage, 0) || 1;
 
   // ── Every matchup ───────────────────────────────────────────────────────────
-  const threats = opponents.map(opp => {
-    const answers = yours.map(you => {
-      const hit   = sashCap(bestDamage(you.pokemon, opp.pokemon, you.moves, you.field), opp.pokemon);
-      const taken = sashCap(bestDamage(opp.pokemon, you.pokemon, opp.moves, opp.field), you.pokemon);
-      const outspeeds = you.speed > opp.speed;
-      return {
-        mon: you.name,
-        move: hit.moveName,
-        minPct: round1(hit.minPct), maxPct: round1(hit.pct),
-        takesMove: taken.moveName,
-        takesMinPct: round1(taken.minPct), takesMaxPct: round1(taken.pct),
-        outspeeds,
-        quality: answerQuality({ out: hit.minPct, taken: taken.pct, outspeeds }),
-      };
-    });
+  const rows = yours.map(you => answerRow(you, opponents));
+  const statuses = statusesFor(rows, opponents.length);
+  const threats = opponents.map((opp, i) => {
+    const answers = rows.map(r => r[i]);
     return {
       name: opp.name,
       usagePct: round1(opp.usage * 100),
@@ -275,16 +324,14 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = 
       spread: opp.spread,
       moves: opp.moveShares,
       speed: opp.speed,
-      status: threatStatus(answers.map(a => a.quality)),
+      status: statuses[i],
       ohkos: answers.filter(a => a.takesMaxPct >= KO).map(a => a.mon),
       answers,
     };
   });
 
   // ── Roll-ups ────────────────────────────────────────────────────────────────
-  const share = { covered: 0, thin: 0, unanswered: 0 };
-  threats.forEach((t, i) => { share[t.status] += opponents[i].usage / totalUsage; });
-  const teamScore = Math.round(100 * (share.covered * STATUS_POINTS.covered + share.thin * STATUS_POINTS.thin));
+  const { teamScore, share } = scoreStatuses(statuses, opponents);
 
   const team = yours.map((you, y) => {
     const mine = threats.map(t => t.answers[y]);
@@ -309,8 +356,8 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = 
   return {
     format: chaosData.info?.metagame ?? null,
     battles: chaosData.info?.['number of battles'] ?? null,
-    top: fromUsage.opponents.length,
-    extra: fromExtra.opponents.length,
+    top: meta.fromUsage,
+    extra: meta.fromExtra,
     skipped,
     teamScore,
     usageShare: { covered: round1(share.covered * 100), thin: round1(share.thin * 100), unanswered: round1(share.unanswered * 100) },
