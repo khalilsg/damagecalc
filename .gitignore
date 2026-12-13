@@ -7,3 +7,6 @@ dist/
 
 # Editor swap files. One was tracked and published for a month.
 *.swp
+
+# Per-team Limitless records (large; rebuilt by npm run import-limitless)
+data/limitless/teams/

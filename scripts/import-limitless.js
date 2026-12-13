@@ -11,7 +11,9 @@
  *   npm run import-limitless -- --named-only --sets-out md-sets.txt
  *
  * Writes data/limitless/limitlessvgc2026<reg>.json, shaped like the trimmed
- * chaos files in public/data/chaos/, so:
+ * chaos files in public/data/chaos/, and data/limitless/teams/<same>.json,
+ * every team kept with its event, placing and win-loss record (for checking
+ * the meta report against results; git-ignored, rebuilt by this script). So:
  *
  *   npm run team-report -- team.txt --format limitlessvgc2026regmd
  *
@@ -229,6 +231,7 @@ log(`  ${events.length} events in range, ${candidates.length} to read (${candida
 
 const used = [];
 const teams = [];
+const teamRecords = [];   // every kept team with its record: no player names
 const tally = { corrections: 0, illegalTeams: 0, skippedEvents: 0 };
 const illegalReasons = {};
 const correctionsSeen = {};
@@ -263,6 +266,12 @@ for (const [i, t] of candidates.entries()) {
     if (topCut && !(c.s.placing <= topCut)) continue;
     for (const fix of c.corrections) { tally.corrections++; correctionsSeen[fix] = (correctionsSeen[fix] ?? 0) + 1; }
     teams.push({ sets: c.sets, weight: teamWeight(c.s, opts.weight) });
+    teamRecords.push({
+      event: t.id, date: t.date.slice(0, 10), players: t.players,
+      placing: c.s.placing ?? null, drop: c.s.drop ?? null,
+      record: { wins: c.s.record?.wins ?? 0, losses: c.s.record?.losses ?? 0, ties: c.s.record?.ties ?? 0 },
+      team: c.sets.map(set => ({ species: speciesKey(set), name: set.name, item: set.item ?? null, ability: set.ability ?? null, nature: set.nature, moves: set.moves })),
+    });
     kept++;
   }
   used.push({ id: t.id, name: t.name, date: t.date.slice(0, 10), players: t.players, teams: kept,
@@ -308,6 +317,14 @@ const outFile = opts.out ?? path.join(OUT_DIR, `${metagame}.json`);
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, JSON.stringify(out));
 
+const teamsFile = path.join(path.dirname(outFile), 'teams', `${metagame}.json`);
+fs.mkdirSync(path.dirname(teamsFile), { recursive: true });
+fs.writeFileSync(teamsFile, JSON.stringify({
+  info: { metagame, regulation: reg, from: opts.since, to: out.info.to, teams: teamRecords.length, events: used.length,
+    note: 'Every kept team list with its event, placing and win-loss record. No player names, usernames or countries. Spreads are not included: the lists have none.' },
+  teams: teamRecords,
+}));
+
 if (opts.setsOut) {
   const display = (kind, id) => (kind === 'item' ? gen.items.get(id)?.name
     : kind === 'move' ? gen.moves.get(id)?.name : gen.abilities.get(id)?.name) ?? id;
@@ -318,6 +335,7 @@ if (opts.setsOut) {
 }
 
 log(`\nWrote ${path.relative(ROOT, outFile)}: ${agg.teams} teams from ${used.length} events, ${Object.keys(agg.data).length} species.`);
+log(`Wrote ${path.relative(ROOT, teamsFile)}: ${teamRecords.length} teams with records.`);
 log(`  ${tally.illegalTeams} illegal teams left out ${JSON.stringify(illegalReasons)}; ${tally.corrections} typos corrected; ${requests} API requests.`);
 log(`  spreads: ${JSON.stringify(agg.spreadSources)}`);
 const topFixes = Object.entries(correctionsSeen).sort((a, b) => b[1] - a[1]).slice(0, 8);

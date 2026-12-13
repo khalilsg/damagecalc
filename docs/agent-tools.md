@@ -411,6 +411,14 @@ the ones that get guessed spreads, and `team-report` says so in its output.
 `Spreads`, and the top 10 `Teammates`. With `--weight record` each team counts
 by its win rate instead of 1.
 
+**Team records.** The script also writes `data/limitless/teams/<id>.json`:
+every team it kept, with its event, date, placing, win-loss record and six
+sets (no spreads; the lists have none). It is about 6 MB, so it is
+git-ignored and rebuilt by rerunning the script (from the cache, without new
+requests, within 30 days). It is what `validate-score` reads. Events still
+running when the script ran have records that aren't final; events dated
+today are best left out of any analysis.
+
 **Privacy and limits.** Player names, usernames and countries are never
 written: only placings and records are read. The API needs no key and allows
 50 requests per 5 minutes; the script pauses when that runs out and caches
