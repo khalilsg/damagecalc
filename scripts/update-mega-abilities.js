@@ -26,7 +26,7 @@ const gen = Generations.get(9);
 const { rules, pokedex, format } = await loadRules({ refresh: process.argv.includes('--refresh') });
 const rows = [];
 for (const [id, e] of Object.entries(pokedex)) {
-  if (!/^(Mega|Primal)/.test(e.forme ?? '')) continue;
+  if (!/(^|-)(Mega|Primal)/.test(e.forme ?? '')) continue;   // "Mega-Y", and "F-Mega" (Meowstic)
   if (!rules.species(e.name)?.legal) continue;
   const ability = e.abilities?.[0];
   if (!ability) continue;

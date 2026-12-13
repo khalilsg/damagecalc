@@ -174,7 +174,7 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 - Weather counts only when the attacker's own ability sets it; terrain is not applied
 - Speed is raw (Choice Scarf included); Tailwind and Trick Room are listed under `speedControl`, not simulated
 - Focus Sash is honored; other survival effects are whatever `@smogon/calc` applies
-- Mega abilities come from Showdown's data (`src/megaAbilities.js`, rebuilt by `npm run update-mega-abilities`), because `@smogon/calc` 0.11 has placeholders for 34 of the 83 Champions Megas (Floette-Mega "Flower Veil" instead of Fairy Aura). Seven new abilities are set but not modeled by the calc at all: Aura Guard, Dragonize, Eelevate, Fire Mane, Mega Sol, Piercing Drill, Spicy Spray. Damage involving them is off; say so when it matters
+- Mega abilities come from Showdown's data (`src/megaAbilities.js`, rebuilt by `npm run update-mega-abilities`), because `@smogon/calc` 0.11 has the wrong ability for 39 of the 88 Champions Megas (Floette-Mega "Flower Veil" instead of Fairy Aura). Eight new abilities are set but not modeled by the calc at all: Aura Guard, Dragonize, Eelevate, Fire Mane, Mega Sol, Piercing Drill, Special Order, Spicy Spray. Damage involving them is off; say so when it matters
 
 These are the Lead Selector tab's limits too (its damage functions are reused
 here), except that the Lead Selector still gives each opponent its eight

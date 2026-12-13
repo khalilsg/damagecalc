@@ -21,6 +21,8 @@ const pokedex = {
   charizard:  { name: 'Charizard', abilities: { 0: 'Blaze', H: 'Solar Power' } },
   charizardmegay: { name: 'Charizard-Mega-Y', baseSpecies: 'Charizard', forme: 'Mega-Y', abilities: { 0: 'Drought' }, requiredItem: 'Charizardite Y' },
   rotom:      { name: 'Rotom', abilities: { 0: 'Levitate' } },
+  meowstic:   { name: 'Meowstic', abilities: { 0: 'Keen Eye', 1: 'Infiltrator', H: 'Prankster' } },
+  meowsticfmega: { name: 'Meowstic-F-Mega', baseSpecies: 'Meowstic', forme: 'F-Mega', abilities: { 0: 'Trace' }, requiredItem: 'Meowsticite' },
   rotomwash:  { name: 'Rotom-Wash', baseSpecies: 'Rotom', forme: 'Wash', abilities: { 0: 'Levitate' }, changesFrom: 'Rotom' },
   fluttermane: { name: 'Flutter Mane', abilities: { 0: 'Protosynthesis' } },
   mewtwo:     { name: 'Mewtwo', abilities: { 0: 'Pressure' }, tags: ['Restricted Legendary'] },
@@ -202,6 +204,11 @@ describe('checkTeam — items and Megas', () => {
     const r = check(MEGA);
     assert.deepEqual(setErrors(r), []);
     assert.deepEqual(r.megas, ['Charizard-Mega-Y']);
+  });
+  it('recognizes a Mega whose forme name doesn\'t start with "Mega" (Meowstic-F-Mega)', () => {
+    const r = check('Meowstic-F-Mega\nAbility: Trace\n- Protect');
+    assert.deepEqual(r.megas, ['Meowstic-F-Mega']);
+    assert.ok(codes(r.errors).includes('mega-stone'));
   });
   it('requires the Mega Stone', () => {
     const r = check(MEGA.replace('Charizardite Y', 'Sitrus Berry'));

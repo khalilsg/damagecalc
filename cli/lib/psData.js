@@ -263,7 +263,7 @@ export function buildRules({ format, pokedex, learnsets, formatsData, baseItems,
       const hit = dexEntry(name);
       if (!hit) return null;
       const { id, entry } = hit;
-      const isMega = /^(Mega|Primal)/.test(entry.forme ?? '');
+      const isMega = /(^|-)(Mega|Primal)/.test(entry.forme ?? '');   // "Mega-Y", and "F-Mega" (Meowstic)
       const base   = entry.baseSpecies ? pokedex[toId(entry.baseSpecies)] : null;
       const abilities = Object.values(entry.abilities ?? {});
       // Pastes for a Mega usually list the ability it has before Mega Evolving.

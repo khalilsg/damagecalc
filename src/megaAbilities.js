@@ -69,6 +69,8 @@ export const MEGA_ABILITIES = {
   "Mawile-Mega": "Huge Power",
   "Medicham-Mega": "Pure Power",
   "Meganium-Mega": "Mega Sol",
+  "Meowstic-F-Mega": "Trace",
+  "Meowstic-M-Mega": "Trace",
   "Metagross-Mega": "Tough Claws",
   "Pidgeot-Mega": "No Guard",
   "Pinsir-Mega": "Aerilate",
@@ -89,9 +91,12 @@ export const MEGA_ABILITIES = {
   "Starmie-Mega": "Huge Power",
   "Steelix-Mega": "Sand Force",
   "Swampert-Mega": "Swift Swim",
+  "Tatsugiri-Curly-Mega": "Special Order",
+  "Tatsugiri-Droopy-Mega": "Special Order",
+  "Tatsugiri-Stretchy-Mega": "Special Order",
   "Tyranitar-Mega": "Sand Stream",
   "Venusaur-Mega": "Thick Fat",
   "Victreebel-Mega": "Innards Out",
 };
 
-export const UNMODELED_ABILITIES = new Set(["Aura Guard","Dragonize","Eelevate","Fire Mane","Mega Sol","Piercing Drill","Spicy Spray"]);
+export const UNMODELED_ABILITIES = new Set(["Aura Guard","Dragonize","Eelevate","Fire Mane","Mega Sol","Piercing Drill","Special Order","Spicy Spray"]);
