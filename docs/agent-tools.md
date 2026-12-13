@@ -79,6 +79,8 @@ which is the field to read while a team is still being drafted.
 node cli/team-report.js team.txt                         # newest bundled format, top 40
 node cli/team-report.js team.txt --format regmabo3 --top 60
 node cli/team-report.js team.txt --all                   # list every opponent, not only problems
+node cli/team-report.js team.txt --extra guesses.txt     # add opponents at an assumed usage
+node cli/team-report.js team.txt --top 0 --extra guesses.txt   # only those
 node cli/team-report.js --json < team.txt
 ```
 
@@ -88,6 +90,28 @@ Runs the team against the top-N Pokémon by usage in a bundled chaos file
 With no `--format`, it uses the first bundled entry in `KNOWN_FORMATS`
 (`src/leadSelector/chaos.js`), currently Reg M-C Bo3. `--format` matches the
 same way as in `legality`.
+
+**Extra opponents (`--extra`).** For a regulation whose usage stats haven't
+caught up — Reg M-D unbanned Pokémon and items that no bundled file has — give
+a file of Showdown-paste sets, each with a `Weight:` line: the share of teams
+assumed to use it, on the same scale as the usage numbers (a chaos file's
+`usage` is the share of teams carrying that Pokémon). `#` lines are comments.
+
+```
+Heatran @ Shuca Berry
+Weight: 15%
+Ability: Flash Fire
+EVs: 32 HP / 32 SpA / 2 SpD
+Modest Nature
+- Heat Wave
+- Earth Power
+- Protect
+```
+
+Extras are tested alongside the top N, carry exactly the moves listed, and are
+marked `"source": "extra"` in the JSON. Their weights count toward the team
+score like any other usage, so an inflated guess moves the score; say so when
+quoting one.
 
 **Who the opponents are.** Each of the top N is its most-used spread and item,
 with the calc's default ability. It carries only the moves seen on at least
@@ -121,15 +145,15 @@ prediction of win rate.
 **JSON shape**
 
 ```
-{ format, battles, top, teamScore,
-  skipped: [{ name, usagePct, reason }],          // top-N entries the calc can't build
+{ format, battles, top, extra, teamScore,         // top: usage opponents; extra: --extra opponents
+  skipped: [{ name, usagePct, reason, source }],  // opponents the calc can't build
   usageShare: { covered, thin, unanswered },      // % of top-N usage
   megas: string[],
   team: [{ name, speed, answers, strongAnswers, answersUsagePct,
            outspeedsUsagePct, ohkoedBy: string[] }],
   problems: [{ name, usagePct, status, ohkos: string[] }],
   notableMoves: { "Tailwind": string[], "Trick Room": string[], "Fake Out": string[], … },
-  threats: [{ name, usagePct, item, spread, speed, status, ohkos,
+  threats: [{ name, source, usagePct, item, spread, speed, status, ohkos,   // source: "usage" | "extra"
               moves: [{ move, pct }],             // the moves it is assumed to carry
               answers: [{ mon, move, minPct, maxPct,
                           takesMove, takesMinPct, takesMaxPct,

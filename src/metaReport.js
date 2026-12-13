@@ -21,13 +21,15 @@
  *     "answers" are ones that work on every roll
  *
  * Public API:
- *   buildMetaReport(yourSets, chaosData, { top }) → MetaReport
+ *   buildMetaReport(yourSets, chaosData, { top, extra }) → MetaReport
+ *   parseWeightedSets(text) → [{ set, usage }]   (the --extra file format)
  */
 
 import { Generations, Field } from '@smogon/calc';
 import { resolveSpeciesName, resolveSpeciesExact, megaFormeFor } from './calcEngine.js';
 import { getOpponentRep } from './leadSelector/chaos.js';
 import { bestDamage, buildYourPokemon, buildOpponentPokemon, isMega } from './leadSelector/score.js';
+import { parseSets } from './parser.js';
 
 const gen = Generations.get(9);
 const toId = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -146,6 +148,46 @@ function prepareYours(set) {
   return { name, pokemon, moves: (set.moves ?? []).filter(Boolean), speed: effectiveSpeed(pokemon), field: fieldFor(pokemon) };
 }
 
+/**
+ * Read a file of extra opponents: Showdown-paste sets, each with a
+ * `Weight: 15%` line giving the share of teams assumed to use it (the same
+ * scale as a chaos file's usage). Lines starting with # are comments.
+ * @returns {{ set: object, usage: number }[]}  usage as a fraction (0.15)
+ */
+export function parseWeightedSets(text) {
+  const blocks = String(text).split('\n').filter(l => !/^\s*#/.test(l)).join('\n').trim().split(/\n\s*\n/).filter(b => b.trim());
+  return blocks.map((block, i) => {
+    const m = block.match(/^\s*Weight:\s*([\d.]+)\s*%?\s*$/mi);
+    const head = block.trim().split('\n')[0].trim();
+    if (!m) throw new Error(`Extra opponent ${i + 1} (${head}) has no "Weight: N%" line.`);
+    const pct = Number(m[1]);
+    if (!(pct > 0 && pct <= 100)) throw new Error(`Extra opponent ${i + 1} (${head}): weight must be above 0% and at most 100% (got ${m[1]}).`);
+    const [set] = parseSets(block.replace(m[0], '').replace(/\n\s*\n/g, '\n'));
+    return { set, usage: pct / 100 };
+  });
+}
+
+/** Extra opponents from full sets: they carry exactly the moves listed. */
+function prepareExtra(extra) {
+  const opponents = [];
+  const skipped = [];
+  for (const { set, usage } of extra) {
+    let you;
+    try { you = prepareYours(set); } catch (e) {
+      skipped.push({ name: set.name, usagePct: round1(usage * 100), reason: e.message, source: 'extra' });
+      continue;
+    }
+    opponents.push({
+      name: you.name, usage, item: set.item ?? null,
+      spread: { nature: set.nature, evs: set.evs },
+      pokemon: you.pokemon, moves: you.moves,
+      moveShares: you.moves.map(move => ({ move, pct: 100 })),
+      speed: you.speed, field: you.field, source: 'extra',
+    });
+  }
+  return { opponents, skipped };
+}
+
 /** Top-N opponents from chaos data; ones the calc can't build go to `skipped`. */
 function prepareOpponents(chaosData, top) {
   const opponents = [];
@@ -162,7 +204,7 @@ function prepareOpponents(chaosData, top) {
       if (!calcName) throw new Error(`the damage calc has no species "${name}"`);
       pokemon = buildOpponentPokemon({ ...rep, name: calcName });
     } catch (e) {
-      skipped.push({ name, usagePct: round1(rep.usage * 100), reason: e.message });
+      skipped.push({ name, usagePct: round1(rep.usage * 100), reason: e.message, source: 'usage' });
       continue;
     }
     const moves = likelyMoves(entry);
@@ -170,7 +212,7 @@ function prepareOpponents(chaosData, top) {
       ...rep, pokemon,
       moves: moves.map(m => m.name),
       moveShares: moves.map(m => ({ move: m.name, pct: round1(m.share * 100) })),
-      speed: effectiveSpeed(pokemon), field: fieldFor(pokemon),
+      speed: effectiveSpeed(pokemon), field: fieldFor(pokemon), source: 'usage',
     });
   }
   return { opponents, skipped };
@@ -180,14 +222,20 @@ function prepareOpponents(chaosData, top) {
  * @param {object[]} yourSets   Parsed sets from parseSets()
  * @param {object}   chaosData  Trimmed chaos JSON ({ info, data })
  * @param {object}   [options]
- * @param {number}   [options.top=40]  how many of the most-used Pokémon to test against
+ * @param {number}   [options.top=40]  how many of the most-used Pokémon to test against (0 with extras: extras only)
+ * @param {{ set, usage }[]} [options.extra]  extra opponents with assumed usage (see parseWeightedSets)
  * @returns {MetaReport}  see docs/agent-tools.md for the shape
  */
-export function buildMetaReport(yourSets, chaosData, { top = 40 } = {}) {
-  if (!Number.isInteger(top) || top < 1) throw new Error(`top must be a whole number of at least 1 (got ${top}).`);
+export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [] } = {}) {
+  const minTop = extra.length ? 0 : 1;
+  if (!Number.isInteger(top) || top < minTop) throw new Error(`top must be a whole number of at least ${minTop} (got ${top}).`);
 
   const yours = yourSets.map(prepareYours);
-  const { opponents, skipped } = prepareOpponents(chaosData, top);
+  const fromUsage = top > 0 ? prepareOpponents(chaosData, top) : { opponents: [], skipped: [] };
+  const fromExtra = prepareExtra(extra);
+  const opponents = [...fromUsage.opponents, ...fromExtra.opponents];
+  const skipped   = [...fromUsage.skipped, ...fromExtra.skipped];
+  if (opponents.length === 0) throw new Error('No opponents to test against.');
   const totalUsage = opponents.reduce((s, o) => s + o.usage, 0) || 1;
 
   // ── Every matchup ───────────────────────────────────────────────────────────
@@ -210,6 +258,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40 } = {}) {
       name: opp.name,
       usagePct: round1(opp.usage * 100),
       item: opp.item ? (gen.items.get(opp.item)?.name ?? opp.item) : null,
+      source: opp.source,
       spread: opp.spread,
       moves: opp.moveShares,
       speed: opp.speed,
@@ -247,7 +296,8 @@ export function buildMetaReport(yourSets, chaosData, { top = 40 } = {}) {
   return {
     format: chaosData.info?.metagame ?? null,
     battles: chaosData.info?.['number of battles'] ?? null,
-    top: opponents.length,
+    top: fromUsage.opponents.length,
+    extra: fromExtra.opponents.length,
     skipped,
     teamScore,
     usageShare: { covered: round1(share.covered * 100), thin: round1(share.thin * 100), unanswered: round1(share.unanswered * 100) },

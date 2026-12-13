@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount } from '../src/metaReport.js';
+import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount, parseWeightedSets } from '../src/metaReport.js';
 import { parseSets } from '../src/parser.js';
 import { Generations, Pokemon, Move, Field, calculate } from '@smogon/calc';
 
@@ -175,5 +175,61 @@ describe('likelyMoves', () => {
   it('uses the stored set count, or a lower bound for older files', () => {
     assert.equal(setCount(entry), 100);
     assert.equal(setCount({ Moves: { a: 40, b: 40, c: 40, d: 40 }, Items: { x: 30, y: 20 }, Spreads: { s: 10 } }), 50);
+  });
+});
+
+describe('extra opponents', () => {
+  const EXTRA = `# guesses for a regulation with no usage stats yet
+Heatran @ Shuca Berry
+Weight: 15%
+Ability: Flash Fire
+EVs: 32 HP / 32 SpA / 2 SpD
+Modest Nature
+- Heat Wave
+- Earth Power
+- Protect
+
+Latios @ Latiosite
+Weight: 8
+Ability: Levitate
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Draco Meteor
+- Protect`;
+
+  it('reads sets with their weights and skips comments', () => {
+    const extra = parseWeightedSets(EXTRA);
+    assert.deepEqual(extra.map(e => [e.set.name, e.usage]), [['Heatran', 0.15], ['Latios', 0.08]]);
+    assert.deepEqual(extra[0].set.moves, ['Heat Wave', 'Earth Power', 'Protect']);
+    assert.equal(extra[0].set.evs.spa, 32);
+  });
+  it('requires a weight on every set, within 0–100%', () => {
+    assert.throws(() => parseWeightedSets('Heatran\nAbility: Flash Fire\n- Protect'), /no "Weight: N%" line/);
+    assert.throws(() => parseWeightedSets('Heatran\nWeight: 0%\n- Protect'), /above 0%/);
+    assert.throws(() => parseWeightedSets('Heatran\nWeight: 120%\n- Protect'), /at most 100%/);
+  });
+  it('tests them alongside the top N, at their assumed usage', () => {
+    const r = buildMetaReport(team, chaos, { top: 3, extra: parseWeightedSets(EXTRA) });
+    assert.equal(r.top, 3);
+    assert.equal(r.extra, 2);
+    assert.deepEqual(r.threats.map(t => [t.name, t.source]), [
+      ['Incineroar', 'usage'], ['Whimsicott', 'usage'], ['Garchomp', 'usage'],
+      ['Heatran', 'extra'], ['Latios-Mega', 'extra'],
+    ]);
+    const heatran = r.threats.find(t => t.name === 'Heatran');
+    assert.equal(heatran.usagePct, 15);
+    assert.deepEqual(heatran.moves.map(m => m.move), ['Heat Wave', 'Earth Power', 'Protect']);
+  });
+  it('weights the score by the assumed usage', () => {
+    const extraOnly = buildMetaReport(team, chaos, { top: 0, extra: parseWeightedSets(EXTRA) });
+    assert.equal(extraOnly.top, 0);
+    const { covered, thin, unanswered } = extraOnly.usageShare;
+    const pts = s => ({ covered: 1, thin: 0.5, unanswered: 0 })[s];
+    const expected = Math.round(100 * extraOnly.threats.reduce((sum, t) => sum + pts(t.status) * t.usagePct, 0) / 23);
+    assert.equal(extraOnly.teamScore, expected);
+    assert.ok(Math.abs(covered + thin + unanswered - 100) < 0.3);
+  });
+  it('allows top 0 only when there are extras', () => {
+    assert.throws(() => buildMetaReport(team, chaos, { top: 0 }), /at least 1/);
   });
 });
