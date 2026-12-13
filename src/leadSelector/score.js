@@ -70,7 +70,7 @@ function resolveItem(name) {
 
 // ── Pokemon builders ──────────────────────────────────────────────────────────
 
-function buildYourPokemon(set, resolvedName) {
+export function buildYourPokemon(set, resolvedName) {
   return new Pokemon(gen, resolvedName, {
     level:   set.level ?? 50,
     evs:     scaleEVs(set.evs),
@@ -81,7 +81,7 @@ function buildYourPokemon(set, resolvedName) {
   });
 }
 
-function buildOpponentPokemon(rep) {
+export function buildOpponentPokemon(rep) {
   return new Pokemon(gen, rep.name, {
     level:  50,
     evs:    scaleEVs(rep.spread.evs),
@@ -95,15 +95,16 @@ function buildOpponentPokemon(rep) {
 /**
  * Find the move that deals the highest max damage from attacker → defender.
  * Returns { pct: number (max damage %), moveName: string | null }.
+ * `field` defaults to a plain Doubles field; pass one to add weather etc.
  */
-export function bestDamage(attacker, defender, moves) {
+export function bestDamage(attacker, defender, moves, field = FIELD) {
   let best = { pct: 0, minPct: 0, moveName: null };
   for (const moveName of moves) {
     if (SKIP_MOVES.has(moveName)) continue;
     try {
       const move = new Move(gen, moveName);
       if ((move.bp ?? 0) === 0) continue;
-      const result = calculate(gen, attacker, defender, move, FIELD);
+      const result = calculate(gen, attacker, defender, move, field);
       if (result.desc().includes('No damage')) continue;
 
       const dmg = result.damage;

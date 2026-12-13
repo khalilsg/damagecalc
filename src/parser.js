@@ -5,6 +5,7 @@
  * - [physical] / [special] / [both] attacker type tag
  * - Stat boost tags like [+1 Atk] [+1 Def] [-1 Spe] on the first line
  * - Gender markers (M) / (F)
+ * - Nicknames: "Nickname (Species)" reads the species and keeps the nickname
  * - Regional aliases (-H, -G, Tauros-P/B/A, Aegislash)
  */
 
@@ -49,20 +50,26 @@ function parseFirstLine(line) {
 
   // Gender
   const genderMatch = namepart.match(/\s*\(([MF])\)$/);
-  const name = genderMatch ? namepart.replace(/\s*\([MF]\)$/, '').trim() : namepart;
+  const unsexed = genderMatch ? namepart.replace(/\s*\([MF]\)$/, '').trim() : namepart;
   const gender = genderMatch ? genderMatch[1] : undefined;
 
-  return { name, gender, item: item ?? undefined, attackerType, boosts };
+  // Nickname: Showdown exports a nicknamed Pokémon as "Nickname (Species)".
+  const nickMatch = unsexed.match(/^(.+?)\s*\(([^()]+)\)$/);
+  const name = nickMatch ? nickMatch[2].trim() : unsexed;
+  const nickname = nickMatch ? nickMatch[1].trim() : undefined;
+
+  return { name, nickname, gender, item: item ?? undefined, attackerType, boosts };
 }
 
 export function parseSets(text) {
   const blocks = text.trim().split(/\n\s*\n/);
   return blocks.filter(b => b.trim()).map((block) => {
     const lines = block.trim().split('\n');
-    const { name, gender, item, attackerType, boosts } = parseFirstLine(lines[0]);
+    const { name, nickname, gender, item, attackerType, boosts } = parseFirstLine(lines[0]);
 
     const set = {
       name,
+      ...(nickname ? { nickname } : {}),
       gender,
       item,
       attackerType,

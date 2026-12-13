@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+/**
+ * cli/team-report.js
+ * Run a team against the most-used Pokémon in a bundled chaos usage file.
+ *
+ *   node cli/team-report.js teams/sunsand.txt
+ *   node cli/team-report.js team.txt --format regmcbo3 --top 50 --json
+ *
+ * Reads public/data/chaos/<prefix>.json from disk — no network needed.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Command } from 'commander';
+import { parseSets } from '../src/parser.js';
+import { KNOWN_FORMATS } from '../src/leadSelector/chaos.js';
+import { buildMetaReport } from '../src/metaReport.js';
+import { matchFormatId } from '../src/formatMatch.js';
+
+const CHAOS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'data', 'chaos');
+
+const program = new Command();
+program
+  .name('team-report')
+  .description('Score a team against the most-used Pokémon in a Champions format')
+  .argument('[file]', 'team paste file (reads stdin when omitted)')
+  .option('--format <prefix>', 'chaos file prefix or its ending, e.g. "regmcbo3" (default: newest bundled format)')
+  .option('--top <n>', 'how many of the most-used Pokémon to test against', '40')
+  .option('--json', 'print JSON instead of text')
+  .option('--all', 'text mode: list every opponent, not only the problem ones')
+  .parse(process.argv);
+
+const opts = program.opts();
+const [file] = program.args;
+
+function die(msg) {
+  if (opts.json) console.log(JSON.stringify({ error: msg }));
+  else console.error(`Error: ${msg}`);
+  process.exit(2);
+}
+
+function pickPrefix(query) {
+  const available = fs.readdirSync(CHAOS_DIR).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5));
+  if (!query) {
+    const known = KNOWN_FORMATS.map(f => f.prefix).find(p => available.includes(p));
+    return known ?? available[0];
+  }
+  const { id, candidates } = matchFormatId(available, query);
+  if (id) return id;
+  if (candidates.length) die(`"${query}" matches several bundled formats: ${candidates.join(', ')}. Use one of those ids.`);
+  die(`No bundled usage data for "${query}". Available: ${available.join(', ')}. Run "npm run update-chaos" to fetch more.`);
+}
+
+const top = Number(opts.top);
+if (!Number.isInteger(top) || top < 1) die(`--top must be a whole number of at least 1 (got "${opts.top}").`);
+
+const prefix = pickPrefix(opts.format);
+const chaos  = JSON.parse(fs.readFileSync(path.join(CHAOS_DIR, `${prefix}.json`), 'utf8'));
+const text   = file ? fs.readFileSync(file, 'utf8') : fs.readFileSync(0, 'utf8');
+
+let report;
+try {
+  const sets = parseSets(text);
+  if (sets.length === 0) die('No Pokémon found in the paste.');
+  report = buildMetaReport(sets, chaos, { top });
+} catch (e) { die(e.message); }
+
+if (opts.json) console.log(JSON.stringify(report, null, 2));
+else printText(report);
+
+function printText(r) {
+  const pad = (s, n) => String(s).padEnd(n);
+  console.log(`${r.format} — top ${r.top} by usage (${r.battles?.toLocaleString() ?? '?'} battles)`);
+  if (r.skipped.length)
+    console.log(`Skipped (the damage calc doesn't know them): ${r.skipped.map(s => `${s.name} ${s.usagePct}%`).join(', ')}`);
+  console.log(`Team score: ${r.teamScore}/100   covered ${r.usageShare.covered}% · thin ${r.usageShare.thin}% · unanswered ${r.usageShare.unanswered}% (share of top-${r.top} usage)`);
+
+  console.log('\nYour team');
+  console.log(`  ${pad('Pokémon', 20)}${pad('Spe', 5)}${pad('answers', 9)}${pad('strong', 8)}${pad('faster than', 13)}OHKOed by`);
+  for (const m of r.team)
+    console.log(`  ${pad(m.name, 20)}${pad(m.speed, 5)}${pad(`${m.answers}/${r.top}`, 9)}${pad(m.strongAnswers, 8)}${pad(`${m.outspeedsUsagePct}%`, 13)}${m.ohkoedBy.length}`);
+
+  const list = opts.all ? r.threats : r.threats.filter(t => t.status !== 'covered');
+  console.log(`\n${opts.all ? 'All opponents' : `Problem opponents (${list.length})`}`);
+  for (const t of list) {
+    console.log(`  ${t.name} — ${t.usagePct}% usage, ${t.status}${t.item ? `, ${t.item}` : ''}, Spe ${t.speed}`);
+    console.log(`    assumed moves: ${t.moves.map(m => `${m.move} ${m.pct}%`).join(', ')}`);
+    const best = [...t.answers].sort((a, b) => b.maxPct - a.maxPct)[0];
+    if (best?.move) console.log(`    best hit: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%`);
+    if (t.ohkos.length) console.log(`    can OHKO (on its highest roll): ${t.ohkos.join(', ')}`);
+    for (const a of t.answers.filter(a => a.quality !== 'none'))
+      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${a.outspeeds ? ', faster' : ''}`);
+  }
+
+  if (Object.keys(r.notableMoves).length) {
+    console.log('\nCommon in the top usage');
+    for (const [move, users] of Object.entries(r.notableMoves)) console.log(`  ${move}: ${users.join(', ')}`);
+  }
+  if (r.megas.length > 1) console.log(`\nMegas on team: ${r.megas.join(', ')} (all may be brought; only one can Mega Evolve per battle)`);
+  console.log('\nYour damage is judged on its lowest roll, theirs on its highest. Limits: docs/agent-tools.md');
+}

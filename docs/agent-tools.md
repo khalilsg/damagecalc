@@ -1,0 +1,153 @@
+# Agent Tools — command-line entry points for team planning
+
+Two commands that let an AI agent (or you, in a terminal) check its own work
+when drafting or adjusting a Champions team. Both read a Showdown-format paste
+from a file or stdin, print text by default, and print JSON with `--json`.
+
+The intended loop: the agent drafts a team → `legality` rejects anything that
+can't exist → `team-report` shows what the team does and doesn't handle → the
+agent revises and runs both again.
+
+| Command | Question it answers | Needs network |
+|---|---|---|
+| `npm run legality -- team.txt` | Can this team be entered in the format? | Yes (GitHub, cached for a day) |
+| `npm run team-report -- team.txt` | How does it fare against the most-used Pokémon? | No |
+
+---
+
+## legality
+
+```bash
+node cli/legality.js team.txt                    # current VGC regulation
+node cli/legality.js team.txt --format regmcbo3  # a specific format
+node cli/legality.js --list-formats
+node cli/legality.js --json < team.txt
+```
+
+Exit code `0` legal, `1` not legal, `2` couldn't run.
+
+Only formats built on Showdown's **Flat Rules** can be checked: the VGC and BSS
+regulations (and 4v4 Doubles Draft, which uses the same rules). Formats such
+as OU or Hackmons ban by tier and are refused by name. `--format` takes a full
+id or its ending (`regmc`, `Reg M-C Bo3`); when an ending fits both a VGC and a
+BSS format, VGC wins; when it still fits several, the command lists them
+instead of guessing.
+
+**What it checks** — each rule mirrors Showdown's validator
+
+- Species is in the Champions roster, not a Mythical or Restricted Legendary, and not on the format's banlist
+- Every move exists and is in the species' Champions learnset (including its base forme's and pre-evolutions')
+- Item exists, is available in Champions, and isn't on the format's banlist
+- A Mega forme holds its Mega Stone. A base species holding its own stone (`Charizard @ Charizardite Y`, the way Showdown exports it) counts as that Mega, including the Mega forme's banlist entry
+- Ability belongs to the species (a Mega may list its pre-Mega ability or its own)
+- Stat points: 0–32 per stat, 66 in total; mainline-scale EVs (252) get one clear error
+- All IVs are 31 (Champions has no IVs, so `IVs: 0 Spe` is illegal; use a −Spe nature)
+- No stat points at all with a Serious nature is rejected, as Showdown does (it reads as an untrained export)
+- Species Clause, Item Clause, exactly 6 Pokémon, at most 4 moves, no duplicate moves
+- Warnings (don't fail the check): fewer than 4 moves, unspent stat points, a name that was auto-corrected, a Tera Type line
+
+Pastes can use Showdown's export form: `Nickname (Species) (M) @ Item`.
+
+**Where the rules come from.** `cli/lib/psData.js` reads Pokémon Showdown's own
+data from GitHub: `config/formats.ts` (format list and banlists),
+`data/mods/champions/` (roster, learnsets, item changes), and the base
+`pokedex.ts`, `items.ts`, `moves.ts`. With no `--format`, it uses the first
+Champions VGC format in `formats.ts`, which is the current regulation. Files
+are cached in the OS temp folder for 24 hours; `--refresh` refetches.
+
+**JSON shape**
+
+```
+{ format, formatPrefix, legal, setsLegal, complete, megas: string[], notes: string[],
+  errors:   [{ slot, species, code, message }],
+  warnings: [{ slot, species, code, message }] }
+```
+
+`legal` is what Showdown would say about the team as it stands, so a draft with
+fewer than six Pokémon is not legal (`team-incomplete`). `setsLegal` is true
+when every set is legal and the only problems are team-level ones like that,
+which is the field to read while a team is still being drafted.
+
+`code` is stable (`illegal-move`, `ev-total`, `item-clause`, …) — see
+`src/legality.js` for the full set.
+
+---
+
+## team-report
+
+```bash
+node cli/team-report.js team.txt                         # newest bundled format, top 40
+node cli/team-report.js team.txt --format regmabo3 --top 60
+node cli/team-report.js team.txt --all                   # list every opponent, not only problems
+node cli/team-report.js --json < team.txt
+```
+
+Runs the team against the top-N Pokémon by usage in a bundled chaos file
+(`public/data/chaos/`). Only formats with a bundled file are available — run
+`npm run update-chaos -- --month YYYY-MM` to add a month or a new regulation.
+With no `--format`, it uses the first bundled entry in `KNOWN_FORMATS`
+(`src/leadSelector/chaos.js`), currently Reg M-C Bo3. `--format` matches the
+same way as in `legality`.
+
+**Who the opponents are.** Each of the top N is its most-used spread and item,
+with the calc's default ability. It carries only the moves seen on at least
+25% of its sets (`MOVE_SHARE_MIN`), listed with their shares under `moves`.
+Files written before `update-chaos` started storing each species' set count
+only allow an estimate of that count, which makes shares read a little high.
+An opponent the damage calc can't build is listed under `skipped`, not dropped.
+
+**How an opponent is judged.** For each of your Pokémon against each opponent.
+Your damage is its **lowest** roll and theirs is its **highest**, so an answer
+works on every roll:
+
+| Answer | Rule |
+|---|---|
+| **strong** | OHKOs it and either moves first or survives its best hit — or deals ≥50% while taking under 50% |
+| **ok** | deals ≥50% and survives its best hit |
+| none | anything else |
+
+`ohkos` and `ohkoedBy` list the KOs that happen on the attacker's highest roll.
+
+| Opponent status | Rule | Score |
+|---|---|---|
+| **covered** | two or more answers, at least one strong | 1 |
+| **thin** | at least one answer | 0.5 |
+| **unanswered** | no answers | 0 |
+
+**Team score** (0–100) is the usage-weighted average of those scores across the
+top N. It is a screening number for comparing versions of a team, not a
+prediction of win rate.
+
+**JSON shape**
+
+```
+{ format, battles, top, teamScore,
+  skipped: [{ name, usagePct, reason }],          // top-N entries the calc can't build
+  usageShare: { covered, thin, unanswered },      // % of top-N usage
+  megas: string[],
+  team: [{ name, speed, answers, strongAnswers, answersUsagePct,
+           outspeedsUsagePct, ohkoedBy: string[] }],
+  problems: [{ name, usagePct, status, ohkos: string[] }],
+  notableMoves: { "Tailwind": string[], "Trick Room": string[], "Fake Out": string[], … },
+  threats: [{ name, usagePct, item, spread, speed, status, ohkos,
+              moves: [{ move, pct }],             // the moves it is assumed to carry
+              answers: [{ mon, move, minPct, maxPct,
+                          takesMove, takesMinPct, takesMaxPct,
+                          outspeeds, quality }] }] }
+```
+
+A base species holding its own Mega Stone is calculated as the Mega, as in
+`legality`.
+
+**Limits — what the numbers don't see**
+
+- Each opponent is its single most-used spread and item, with its default ability, carrying only its common moves (see above)
+- Best single move at full HP: no Protect, redirection, Intimidate, Helping Hand, screens, or stat stages
+- IVs are taken from the paste as written; run `legality` first, since anything but 31 is illegal
+- Weather counts only when the attacker's own ability sets it; terrain is not applied
+- Speed is raw (Choice Scarf included); Tailwind and Trick Room are listed under `speedControl`, not simulated
+- Focus Sash is honored; other survival effects are whatever `@smogon/calc` applies
+
+These are the Lead Selector tab's limits too (its damage functions are reused
+here), except that the Lead Selector still gives each opponent its eight
+most-used moves at once and judges on the highest roll.

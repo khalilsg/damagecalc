@@ -74,6 +74,7 @@ Standard Pokémon Showdown export with optional tags on the first line:
 
 - **Stat boost tags** — `[+1 SpA]`, `[+2 SpA]`, `[-1 Spe]` etc. Tests each as a separate scenario in My Offense.
 - **Nature line** — both `Bold Nature` and `Nature: Bold` forms are accepted.
+- **Nicknames** — Showdown's `Nickname (Species) (M) @ Item` first line is read as the species.
 
 ```
 Blastoise-Mega @ Blastoisinite [+2 SpA] [+2 Spe]
@@ -265,6 +266,19 @@ node pokebench/index.js --mon "Blastoise-Mega" \
 
 ---
 
+## Agent Tools (CLI)
+
+Two commands for checking a drafted team from a terminal or an AI agent — see [docs/agent-tools.md](docs/agent-tools.md).
+
+```bash
+npm run legality -- teams/sunsand.txt      # is every Pokémon, move, item, ability, and spread legal in the format?
+npm run team-report -- teams/sunsand.txt   # which of the most-used Pokémon does the team answer, and which not?
+```
+
+Both accept `--format` and `--json`.
+
+---
+
 ## Compare
 
 Pick any two Champions-legal Pokémon to compare them side by side:
@@ -357,7 +371,7 @@ Deployment is automatic: pushing to `main` triggers the **Deploy to GitHub Pages
 npm test
 ```
 
-Runs the unit tests (Champions EV scaling, terrain modifiers, the lead selector) and the PokéFinder browser test.
+Runs the unit tests (Champions EV scaling, terrain modifiers, the lead selector, the legality checker, the meta report) and the PokéFinder browser test.
 
 **Browser test.** `tests/pokefinder.e2e.test.js` drives the real PokéFinder page in headless Chromium against a Vite dev server it starts itself, covering the Champions / all-Pokémon scope switch, the legality column, the movepool split, and the filters. It needs a browser:
 

@@ -119,6 +119,15 @@ export function resolveSpeciesName(name) {
   return bestName;
 }
 
+/**
+ * Exact species lookup (site aliases such as Aegislash → Aegislash-Both
+ * applied, but no fuzzy matching). Returns the calc's name or null.
+ */
+export function resolveSpeciesExact(name) {
+  const id = applyNameAliases(String(name ?? '')).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return gen.species.get(id)?.name ?? null;
+}
+
 export const allSpecies = [...gen.species].filter(s => !s.nfe).map(s => s.name).sort();
 
 export const allItems = [...gen.items].map(i => i.name).filter(Boolean).sort();
@@ -134,6 +143,17 @@ export const megaStoneFor = (() => {
   }
   return map;
 })();
+
+/**
+ * The Mega forme a species becomes holding an item, or null.
+ * Showdown exports a Mega as its base species with the stone
+ * ("Charizard @ Charizardite Y"); in battle it is Charizard-Mega-Y.
+ */
+export function megaFormeFor(speciesName, itemName) {
+  if (!speciesName || !itemName) return null;
+  const item = gen.items.get(String(itemName).toLowerCase().replace(/[^a-z0-9]/g, ''));
+  return item?.megaStone?.[speciesName] ?? null;
+}
 
 // --- Common moves lookup (live stats → bundled fallback) ---
 

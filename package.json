@@ -13,6 +13,8 @@
     "dev": "vite",
     "pokebench": "node pokebench/index.js",
     "update-chaos": "node scripts/update-chaos.js",
+    "legality": "node cli/legality.js",
+    "team-report": "node cli/team-report.js",
     "test:e2e": "node --test tests/*.e2e.test.js"
   },
   "dependencies": {

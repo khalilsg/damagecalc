@@ -1,0 +1,179 @@
+/**
+ * tests/meta-report.test.js
+ * Unit + integration tests for the team-versus-metagame report.
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { buildMetaReport, answerQuality, threatStatus, likelyMoves, setCount } from '../src/metaReport.js';
+import { parseSets } from '../src/parser.js';
+import { Generations, Pokemon, Move, Field, calculate } from '@smogon/calc';
+
+describe('answerQuality', () => {
+  it('strong: OHKO while moving first', () => {
+    assert.equal(answerQuality({ out: 110, taken: 150, outspeeds: true }), 'strong');
+  });
+  it('strong: OHKO after surviving a hit', () => {
+    assert.equal(answerQuality({ out: 110, taken: 80, outspeeds: false }), 'strong');
+  });
+  it('none: OHKO on paper, but slower and OHKOed first', () => {
+    assert.equal(answerQuality({ out: 110, taken: 120, outspeeds: false }), 'none');
+  });
+  it('strong: chunks while taking little', () => {
+    assert.equal(answerQuality({ out: 60, taken: 30, outspeeds: false }), 'strong');
+  });
+  it('ok: chunks and survives', () => {
+    assert.equal(answerQuality({ out: 60, taken: 80, outspeeds: true }), 'ok');
+  });
+  it('none: too little damage', () => {
+    assert.equal(answerQuality({ out: 40, taken: 10, outspeeds: true }), 'none');
+  });
+});
+
+describe('threatStatus', () => {
+  it('covered needs two answers with one strong', () => {
+    assert.equal(threatStatus(['strong', 'ok', 'none']), 'covered');
+    assert.equal(threatStatus(['strong', 'strong']), 'covered');
+  });
+  it('thin with a single answer or only ok answers', () => {
+    assert.equal(threatStatus(['strong', 'none']), 'thin');
+    assert.equal(threatStatus(['ok', 'ok', 'ok']), 'thin');
+  });
+  it('unanswered with none', () => {
+    assert.equal(threatStatus(['none', 'none']), 'unanswered');
+  });
+});
+
+const chaos = {
+  info: { metagame: 'test', 'number of battles': 100 },
+  data: {
+    Incineroar: { usage: 0.4, Moves: { fakeout: 9, flareblitz: 8, darkestlariat: 7 }, Spreads: { 'Careful:32/0/13/0/21/0': 5 }, Items: { sitrusberry: 5 } },
+    Whimsicott: { usage: 0.3, Moves: { tailwind: 9, moonblast: 8 }, Spreads: { 'Timid:32/0/0/2/0/32': 5 }, Items: { focussash: 5 } },
+    Garchomp:   { usage: 0.2, Moves: { earthquake: 9, dragonclaw: 8 }, Spreads: { 'Jolly:2/32/0/0/0/32': 5 }, Items: { choicescarf: 5 } },
+    Pikachu:    { usage: 0.01, Moves: { thunderbolt: 1 }, Spreads: { 'Timid:0/0/0/32/2/32': 1 }, Items: { lightball: 1 } },
+  },
+};
+
+const team = parseSets(`Basculegion @ Mystic Water
+Ability: Adaptability
+EVs: 2 HP / 32 Atk / 32 Spe
+Adamant Nature
+- Wave Crash
+- Aqua Jet
+
+Charizard-Mega-Y @ Charizardite Y
+Ability: Blaze
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Heat Wave
+- Solar Beam`);
+
+describe('buildMetaReport', () => {
+  const r = buildMetaReport(team, chaos, { top: 3 });
+
+  it('tests against the top N by usage, in order', () => {
+    assert.deepEqual(r.threats.map(t => t.name), ['Incineroar', 'Whimsicott', 'Garchomp']);
+    assert.equal(r.top, 3);
+  });
+  it('has one answer row per team member for every threat', () => {
+    for (const t of r.threats) assert.deepEqual(t.answers.map(a => a.mon), ['Basculegion', 'Charizard-Mega-Y']);
+  });
+  it('usage shares add up and the score stays in range', () => {
+    const { covered, thin, unanswered } = r.usageShare;
+    assert.ok(Math.abs(covered + thin + unanswered - 100) < 0.3);
+    assert.ok(r.teamScore >= 0 && r.teamScore <= 100);
+  });
+  it('lists every non-covered threat as a problem', () => {
+    assert.deepEqual(r.problems.map(p => p.name), r.threats.filter(t => t.status !== 'covered').map(t => t.name));
+  });
+  it('counts Choice Scarf in speed', () => {
+    const chomp = r.threats.find(t => t.name === 'Garchomp');
+    assert.equal(chomp.item, 'Choice Scarf');
+    assert.equal(chomp.speed, Math.floor(169 * 1.5));
+  });
+  it('never reports an OHKO on a Focus Sash holder', () => {
+    const whims = r.threats.find(t => t.name === 'Whimsicott');
+    for (const a of whims.answers) assert.ok(a.maxPct < 100);
+  });
+  it('applies sun from a Mega\'s own Drought, even when the paste lists Blaze', () => {
+    const heatWave = buildMetaReport(
+      parseSets('Charizard-Mega-Y @ Charizardite Y\nAbility: Blaze\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Heat Wave'),
+      chaos, { top: 3 },
+    ).threats.find(t => t.name === 'Garchomp').answers[0];
+
+    const gen = Generations.get(9);
+    const evs = { hp: 16, spa: 252, spe: 252 };
+    const dry = calculate(gen,
+      new Pokemon(gen, 'Charizard-Mega-Y', { level: 50, nature: 'Timid', evs, ability: 'Blaze' }),
+      new Pokemon(gen, 'Garchomp', { level: 50, nature: 'Jolly', evs: { hp: 16, atk: 252, spe: 252 }, item: 'Choice Scarf' }),
+      new Move(gen, 'Heat Wave'), new Field({ gameType: 'Doubles' }));
+    const dryMax = dry.damage[dry.damage.length - 1] / dry.defender.stats.hp * 100;
+    assert.ok(heatWave.maxPct > dryMax * 1.3, `${heatWave.maxPct} should be about 1.5x ${dryMax}`);
+  });
+  it('flags speed control and Fake Out carried by top-usage Pokémon', () => {
+    assert.deepEqual(r.notableMoves.Tailwind, ['Whimsicott']);
+    assert.deepEqual(r.notableMoves['Fake Out'], ['Incineroar']);
+  });
+  it('judges your damage on its lowest roll and theirs on its highest', () => {
+    for (const t of r.threats) for (const a of t.answers)
+      assert.equal(a.quality, answerQuality({ out: a.minPct, taken: a.takesMaxPct, outspeeds: a.outspeeds }), `${a.mon} vs ${t.name}`);
+  });
+  it('matches a direct calc for one matchup', () => {
+    const gen = Generations.get(9);
+    const result = calculate(gen,
+      new Pokemon(gen, 'Basculegion', { level: 50, nature: 'Adamant', ability: 'Adaptability', item: 'Mystic Water', evs: { hp: 16, atk: 252, spe: 252 } }),
+      new Pokemon(gen, 'Incineroar', { level: 50, nature: 'Careful', item: 'Sitrus Berry', evs: { hp: 252, def: 102, spd: 165 } }),
+      new Move(gen, 'Wave Crash'), new Field({ gameType: 'Doubles' }));
+    const hp = result.defender.stats.hp;
+    const row = r.threats.find(t => t.name === 'Incineroar').answers.find(a => a.mon === 'Basculegion');
+    assert.equal(row.move, 'Wave Crash');
+    assert.equal(row.minPct, Math.round(result.damage[0] / hp * 1000) / 10);
+    assert.equal(row.maxPct, Math.round(result.damage[15] / hp * 1000) / 10);
+  });
+  it('rejects a top that is not a positive whole number', () => {
+    assert.throws(() => buildMetaReport(team, chaos, { top: NaN }), /top must be/);
+    assert.throws(() => buildMetaReport(team, chaos, { top: 0 }), /top must be/);
+  });
+});
+
+describe('buildMetaReport — Megas and missing species', () => {
+  it('treats a base species holding its stone as the Mega', () => {
+    const megaPaste = 'Charizard-Mega-Y @ Charizardite Y\nAbility: Blaze\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Heat Wave';
+    const asMega = buildMetaReport(parseSets(megaPaste), chaos, { top: 3 });
+    const asBase = buildMetaReport(parseSets(megaPaste.replace('Charizard-Mega-Y @', 'Zard (Charizard) (F) @')), chaos, { top: 3 });
+    assert.deepEqual(asBase.megas, ['Charizard-Mega-Y']);
+    assert.deepEqual(asBase.threats.map(t => t.answers[0].maxPct), asMega.threats.map(t => t.answers[0].maxPct));
+    assert.equal(asBase.team[0].speed, asMega.team[0].speed);
+  });
+  it('lists opponents the calc cannot build instead of dropping them silently', () => {
+    const withUnknown = { ...chaos, data: { ...chaos.data, Fakemon: { usage: 0.5, Moves: { tackle: 1 }, Spreads: {}, Items: {} } } };
+    const r = buildMetaReport(team, withUnknown, { top: 3 });
+    assert.deepEqual(r.skipped.map(s => s.name), ['Fakemon']);
+    assert.equal(r.skipped[0].usagePct, 50);
+    assert.equal(r.top, 2);
+    assert.ok(!r.threats.some(t => t.name === 'Fakemon'));
+  });
+  it('builds Aegislash through the site\'s forme alias', () => {
+    const withAegi = { ...chaos, data: { Aegislash: { usage: 0.5, Moves: { shadowball: 9 }, Spreads: { 'Quiet:32/0/0/32/2/0': 5 }, Items: {} } } };
+    const r = buildMetaReport(team, withAegi, { top: 1 });
+    assert.deepEqual(r.skipped, []);
+    assert.deepEqual(r.threats.map(t => t.name), ['Aegislash']);
+  });
+});
+
+describe('likelyMoves', () => {
+  const entry = { count: 100, Moves: { protect: 95, closecombat: 90, direclaw: 80, rockslide: 24, throatchop: 10 } };
+  it('keeps only moves on at least a quarter of the sets', () => {
+    assert.deepEqual(likelyMoves(entry).map(m => m.name), ['Protect', 'Close Combat', 'Dire Claw']);
+    assert.equal(likelyMoves(entry)[1].share, 0.9);
+  });
+  it('always keeps one damaging move', () => {
+    const support = { count: 100, Moves: { protect: 95, tailwind: 90, moonblast: 20 } };
+    assert.deepEqual(likelyMoves(support).map(m => m.name), ['Protect', 'Tailwind', 'Moonblast']);
+  });
+  it('uses the stored set count, or a lower bound for older files', () => {
+    assert.equal(setCount(entry), 100);
+    assert.equal(setCount({ Moves: { a: 40, b: 40, c: 40, d: 40 }, Items: { x: 30, y: 20 }, Spreads: { s: 10 } }), 50);
+  });
+});
