@@ -58,7 +58,7 @@ describe('rankCandidates', () => {
     assert.equal(r.tried, 4);
     const net = r.candidates.map(c => c.unansweredRemovedPct - c.unansweredAddedPct);
     assert.deepEqual(net, [...net].sort((a, b) => b - a));
-    assert.match(r.scoreNote, /not validated/);
+    assert.match(r.scoreNote, /tiebreaker.*weakly/);
     for (const c of r.candidates) {
       const fromFixes = c.fixes.filter(f => f.from === 'unanswered').reduce((s, f) => s + f.usagePct, 0);
       assert.ok(Math.abs(c.unansweredRemovedPct - fromFixes) < 0.2);

@@ -19,6 +19,7 @@
     "partners": "node cli/partners.js",
     "candidates": "node cli/candidates.js",
     "update-mega-abilities": "node scripts/update-mega-abilities.js",
+    "validate-score": "node scripts/validate-score.js",
     "test:e2e": "node --test tests/*.e2e.test.js"
   },
   "dependencies": {

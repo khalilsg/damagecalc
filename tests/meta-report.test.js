@@ -369,9 +369,9 @@ describe('facts first', () => {
     assert.deepEqual(summary.speed.yours.map(x => x.name), r.team.map(m => m.name));
     for (const f of summary.speed.fasterThanAll) assert.ok(r.team.every(m => m.speed <= f.speed));
   });
-  it('keeps the team score last, labeled as an unvalidated tiebreaker', () => {
+  it('keeps the team score last, labeled as a weak tiebreaker', () => {
     assert.equal(Object.keys(r).at(-1), 'roughScore');
     assert.equal(r.teamScore, undefined);
-    assert.match(r.roughScore.note, /not validated/);
+    assert.match(r.roughScore.note, /tiebreaker.*weakly/);
   });
 });

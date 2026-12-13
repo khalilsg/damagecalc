@@ -69,7 +69,7 @@ export const MOVE_SHARE_COMMON = 0.5;
 export const STATUS_POINTS = { covered: 1, thin: 0.5, unanswered: 0 };
 
 /** Said wherever the team score appears. */
-export const SCORE_NOTE = 'Rough tiebreaker, not validated against results: a usage-weighted count of covered (1) and thin (0.5) opponents. Read the unanswered and thin opponents first.';
+export const SCORE_NOTE = 'Rough tiebreaker: a usage-weighted count of covered (1) and thin (0.5) opponents. On held-out Reg M-D tournament teams it tracked win rate only weakly (Spearman 0.12; top quartile won 52%, bottom 46%), so read the unanswered and thin opponents first.';
 
 const round1 = n => Math.round(n * 10) / 10;
 const sum = obj => Object.values(obj ?? {}).reduce((s, v) => s + v, 0);

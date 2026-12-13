@@ -15,6 +15,7 @@ agent revises and runs both again.
 | `npm run partners -- Sneasler Rillaboom` | Who usually plays alongside these Pokémon? | No |
 | `npm run candidates -- team.txt --slot 4` | Which Pokémon would do most for this slot? | Yes, for legality (cached for a day) |
 | `npm run pokebench -- --mon X --usage regmd --optimize --json` | How many points flip a KO or a survival? | No with `--usage` |
+| `npm run validate-score` | Do higher-scored teams win more? | No (needs `import-limitless` first) |
 | `npm run import-limitless` | Build usage data for a new regulation from tournament team lists | Yes (Limitless API) |
 
 ---
@@ -173,9 +174,10 @@ team, what each of your Pokémon OHKOs and is OHKOed by, and speed (how much
 usage each outspeeds, and who outspeeds your whole team). Quote those.
 
 **Rough score** (`roughScore.teamScore`, 0–100) is the usage-weighted average
-of the status points across the opponents. It has **not been validated**
-against results, so treat it only as a tiebreaker between versions of a team;
-the output says so next to it.
+of the status points across the opponents. Checked against held-out
+tournament results (see validate-score), it tracks win rate only weakly
+(Spearman 0.12), so treat it as a tiebreaker between versions of a team; the
+output says so next to it.
 
 **JSON shape**
 
@@ -364,6 +366,62 @@ Intimidate, screens, terrain or stat stages; weather only from the attacker's
 own ability. The defense search leaves your other stats at 0, so check the
 whole spread with `team-report` afterwards. The text output uses the same
 search (it used to report the first spread tried rather than the cheapest).
+
+---
+
+## validate-score
+
+```bash
+npm run import-limitless          # writes data/limitless/teams/ (records)
+npm run validate-score            # text
+npm run validate-score -- --json
+```
+
+Checks whether teams the meta report scores higher win more, on tournament
+teams with records, without testing on data the choices were made on:
+
+- **Split by date.** Events before `--test-from` (default 2026-12-09) are
+  training; from then until `--exclude-from` (default 2026-12-13, events
+  still running when the data was pulled) are the test. Teams with fewer
+  than `--min-games` (4) games are left out.
+- **The field comes from training events only**: their teams are aggregated
+  into a usage file, and the top `--top` (40) are the opponents.
+- **The roll rule is chosen on training teams** (a sample of
+  `--train-sample`), by which correlates better with win rate. The test
+  teams are scored once, with that rule.
+- **Outcome**: win rate, (wins + ½ ties) / games. Compared by Spearman rank
+  correlation, with 95% intervals that resample whole events (teams in one
+  event share a field), and by the win rate of the bottom and top quartiles.
+- **Predictors**: the rough score, the unanswered usage and the number of
+  big threats from the report's summary, and a baseline that knows nothing
+  about matchups: how popular the team's Pokémon are. The score is also
+  given with popularity's effect removed.
+
+**Result (2026-12-13).** Training: 1,986 teams from 53 events (Dec 2–8).
+Test: 1,178 teams from 28 events (Dec 9–12), 6.5 games each on average.
+
+| Test events | Spearman with win rate | 95% CI | Win rate, bottom vs top quartile |
+|---|---|---|---|
+| Rough score | +0.12 | 0.07 to 0.19 | 46.1% vs 52.3% |
+| Unanswered usage | −0.10 | −0.15 to −0.05 | 52.2% vs 46.6% |
+| Big threats | −0.09 | −0.14 to −0.05 | 52.3% vs 45.7% |
+| Popularity of its Pokémon (baseline) | −0.04 | −0.09 to +0.01 | 49.3% vs 48.3% |
+
+With popularity removed, the score's correlation is 0.13. On training
+teams the strict roll rule correlated 0.109 and the likely rule 0.094, a
+difference well inside the noise; the procedure picked strict for the test.
+
+Reading: there is a relationship and it isn't popularity, but it is weak.
+The score orders teams slightly better than chance; a team in the top
+quarter wins about 6 points more often than one in the bottom quarter, and
+it explains around 1–2% of the variation in win rate. It is fit to break ties
+between versions of a team, not to predict results; the unanswered list,
+which correlates about as well, is the more readable fact to act on.
+
+Limits: team lists have no spreads (borrowed or guessed, as for opponents);
+a team's record over 4 to 10 games is mostly player skill and pairings, which
+the data doesn't capture; and the events cover under two weeks of one
+regulation.
 
 ---
 
