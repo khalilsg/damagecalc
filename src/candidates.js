@@ -15,7 +15,7 @@
  */
 
 import { Generations } from '@smogon/calc';
-import { prepareSet, prepareMeta, answerRow, statusesFor, scoreStatuses, likelyMoves, usualAbility } from './metaReport.js';
+import { prepareSet, prepareMeta, answerRow, scoreWithMegas, likelyMoves, usualAbility } from './metaReport.js';
 import { parseSpread } from './leadSelector/chaos.js';
 import { isMega } from './leadSelector/score.js';
 
@@ -84,40 +84,43 @@ const describeSet = set => ({ item: set.item ?? null, ability: set.ability ?? nu
  *   fixes/breaks compare with the baseline team (current member, or the
  *   fixed members alone for an empty slot).
  */
-export function rankCandidates({ fixedSets, currentSet = null, candidates, chaosData, top = 40, extra = [], limit = 15, rolls = 'likely' }) {
+export function rankCandidates({ fixedSets, currentSet = null, candidates, chaosData, top = 40, extra = [], limit = 15, rolls = 'likely', megaRule = 'evolve' }) {
   const meta = prepareMeta(chaosData, { top, extra });
   const { opponents } = meta;
-  const fixedRows = fixedSets.map(set => answerRow(prepareSet(set), opponents, rolls));
 
-  const fixedOnly = fixedRows.length ? statusesFor(fixedRows, opponents.length) : opponents.map(() => 'unanswered');
-  const withoutSlot = scoreStatuses(fixedOnly, opponents);
+  // A member's row, and (lazily) its base-forme row for when another Mega is the one that evolves.
+  const member = set => {
+    const you = prepareSet(set);
+    const m = { name: you.name, isMega: isMega(you.name), you, row: answerRow(you, opponents, rolls) };
+    if (m.isMega && megaRule === 'evolve') {
+      let base;
+      Object.defineProperty(m, 'baseRow', { get: () => (base ??= answerRow(prepareSet(set, { asBase: true }), opponents, rolls)) });
+    }
+    return m;
+  };
+  const fixed = fixedSets.map(member);
+  const score = members => scoreWithMegas(members, opponents, megaRule).best;
 
-  let baselineStatuses = fixedOnly;
-  let baselineScore = withoutSlot.teamScore;
-  if (currentSet) {
-    const row = answerRow(prepareSet(currentSet), opponents, rolls);
-    baselineStatuses = statusesFor([...fixedRows, row], opponents.length);
-    baselineScore = scoreStatuses(baselineStatuses, opponents).teamScore;
-  }
+  const withoutSlot = fixed.length ? score(fixed) : { teamScore: 0, statuses: opponents.map(() => 'unanswered') };
+  const baseline = currentSet ? score([...fixed, member(currentSet)]) : withoutSlot;
 
   const skipped = [...meta.skipped.map(s => ({ ...s, as: 'opponent' }))];
   const ranked = [];
   for (const { name, set, usage } of candidates) {
-    let you;
-    try { you = prepareSet(set); } catch (e) { skipped.push({ name, reason: e.message, as: 'candidate' }); continue; }
-    const row = answerRow(you, opponents, rolls);
-    const statuses = statusesFor([...fixedRows, row], opponents.length);
-    const { teamScore } = scoreStatuses(statuses, opponents);
+    let cand;
+    try { cand = member(set); } catch (e) { skipped.push({ name, reason: e.message, as: 'candidate' }); continue; }
+    const result = score([...fixed, cand]);
     const change = dir => opponents
-      .map((o, i) => ({ name: o.name, usagePct: round1(o.usage * 100), from: baselineStatuses[i], to: statuses[i] }))
+      .map((o, i) => ({ name: o.name, usagePct: round1(o.usage * 100), from: baseline.statuses[i], to: result.statuses[i] }))
       .filter(c => dir * (RANK[c.to] - RANK[c.from]) > 0)
       .sort((a, b) => b.usagePct - a.usagePct);
     const fixes = change(1);
     const breaks = change(-1);
     ranked.push({
-      name: you.name, usagePct: usage == null ? null : round1(usage * 100),
-      set: describeSet(set), speed: you.speed,
-      teamScore, delta: teamScore - baselineScore,
+      name: cand.name, usagePct: usage == null ? null : round1(usage * 100),
+      set: describeSet(set), speed: cand.you.speed,
+      teamScore: result.teamScore, delta: result.teamScore - baseline.teamScore,
+      ...(result.mega && fixed.some(f => f.isMega) ? { playsMega: result.mega } : {}),
       fixes, breaks,
       fixedUsagePct: round1(fixes.reduce((s, f) => s + f.usagePct, 0)),
     });
@@ -127,10 +130,11 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
   return {
     format: chaosData.info?.metagame ?? null,
     rolls,
+    megaRule,
     opponents: opponents.length,
     top: meta.fromUsage,
     extra: meta.fromExtra,
-    baseline: { teamScore: baselineScore, with: currentSet ? prepareSet(currentSet).name : null },
+    baseline: { teamScore: baseline.teamScore, with: currentSet ? prepareSet(currentSet).name : null },
     withoutSlot: { teamScore: withoutSlot.teamScore },
     tried: ranked.length,
     skipped,

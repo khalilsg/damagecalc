@@ -172,8 +172,16 @@ export function threatStatus(qualities) {
  * One of your sets, ready to calc. A base species holding its own Mega Stone
  * (Showdown's export form) is treated as the Mega, with the Mega's ability.
  */
-export function prepareSet(set) {
+export function prepareSet(set, { asBase = false } = {}) {
   let name = resolveSpeciesName(set.name);
+  if (asBase) {
+    // The Mega's base forme, still holding its stone, with a base ability.
+    const base = isMega(name) ? gen.species.get(toId(name))?.baseSpecies ?? name : name;
+    const baseAbilities = Object.values(gen.species.get(toId(base))?.abilities ?? {});
+    const ability = baseAbilities.includes(set.ability) ? set.ability : baseAbilities[0];
+    const pokemon = buildYourPokemon({ ...set, ability }, base);
+    return { name: base, pokemon, moves: (set.moves ?? []).filter(Boolean), speed: effectiveSpeed(pokemon), field: fieldFor(pokemon) };
+  }
   const mega = isMega(name) ? null : megaFormeFor(name, set.item);
   if (mega) name = mega;
   // A Mega's paste often lists its pre-Mega ability; in battle it has the Mega's.
@@ -312,6 +320,41 @@ export function statusesFor(rows, opponentCount = rows[0]?.length ?? 0) {
   return Array.from({ length: opponentCount }, (_, i) => threatStatus(rows.map(r => r[i].quality)));
 }
 
+/** Mega rules: what happens to the team's other Mega Stone holders in a game. */
+export const MEGA_RULES = {
+  evolve: 'one Mega Evolution per battle (Showdown): the others play as their base forme',
+  bring: 'one Mega per bring: the others sit out',
+};
+
+/**
+ * Score a team that may hold several Megas.
+ * With at most one Mega, there is one scenario. With more, one scenario per
+ * Mega as the one that Mega Evolves; the others play as their base forme
+ * ('evolve') or sit out ('bring'). The best-scoring scenario leads; the
+ * others are returned so callers can say what a different choice covers.
+ *
+ * @param {{ name, isMega, row, baseRow? }[]} members  baseRow needed for 'evolve' with 2+ Megas
+ * @returns {{ best: Scenario, scenarios: Scenario[] }}
+ *   Scenario = { mega: string|null, statuses: string[], teamScore, share }
+ */
+export function scoreWithMegas(members, opponents, megaRule = 'evolve') {
+  if (!MEGA_RULES[megaRule]) throw new Error(`megaRule must be "evolve" or "bring" (got "${megaRule}").`);
+  const megas = members.filter(m => m.isMega).map(m => m.name);
+  const choices = megas.length > 1 ? megas : [megas[0] ?? null];
+  const scenarios = choices.map(mega => {
+    const rows = [];
+    for (const m of members) {
+      if (!m.isMega || m.name === mega || megas.length <= 1) rows.push(m.row);
+      else if (megaRule === 'evolve') rows.push(m.baseRow);
+      // 'bring': the other Megas sit out
+    }
+    const statuses = rows.length ? statusesFor(rows, opponents.length) : opponents.map(() => 'unanswered');
+    return { mega, statuses, ...scoreStatuses(statuses, opponents) };
+  });
+  const best = scenarios.reduce((a, b) => (b.teamScore > a.teamScore ? b : a));
+  return { best, scenarios };
+}
+
 /** Team score (0–100) and usage shares from opponent statuses. */
 export function scoreStatuses(statuses, opponents) {
   const totalUsage = opponents.reduce((s, o) => s + o.usage, 0) || 1;
@@ -328,17 +371,25 @@ export function scoreStatuses(statuses, opponents) {
  * @param {number}   [options.top=40]  how many of the most-used Pokémon to test against (0 with extras: extras only)
  * @param {{ set, usage }[]} [options.extra]  extra opponents with assumed usage (see parseWeightedSets)
  * @param {'likely'|'strict'} [options.rolls='likely']  which rolls the answer rules read (ROLL_RULES)
+ * @param {'evolve'|'bring'} [options.megaRule='evolve']  with 2+ Megas (MEGA_RULES)
  * @returns {MetaReport}  see docs/agent-tools.md for the shape
  */
-export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rolls = 'likely' } = {}) {
+export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rolls = 'likely', megaRule = 'evolve' } = {}) {
   const meta = prepareMeta(chaosData, { top, extra });
   const { opponents, skipped } = meta;
-  const yours = yourSets.map(prepareSet);
+  const yours = yourSets.map(set => prepareSet(set));
   const totalUsage = opponents.reduce((s, o) => s + o.usage, 0) || 1;
 
   // ── Every matchup ───────────────────────────────────────────────────────────
   const rows = yours.map(you => answerRow(you, opponents, rolls));
-  const statuses = statusesFor(rows, opponents.length);
+  const multiMega = yours.filter(y => isMega(y.name)).length > 1;
+  const members = yours.map((you, k) => ({
+    name: you.name, isMega: isMega(you.name), row: rows[k],
+    baseRow: multiMega && megaRule === 'evolve' && isMega(you.name) ? answerRow(prepareSet(yourSets[k], { asBase: true }), opponents, rolls) : undefined,
+  }));
+  const { best, scenarios } = scoreWithMegas(members, opponents, megaRule);
+  const statuses = best.statuses;
+  const RANK = { unanswered: 0, thin: 1, covered: 2 };
   const threats = opponents.map((opp, i) => {
     const answers = rows.map(r => r[i]);
     return {
@@ -351,13 +402,15 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
       moves: opp.moveShares,
       speed: opp.speed,
       status: statuses[i],
+      // With 2+ Megas: a different Mega choice that handles this opponent better.
+      ...(multiMega ? { betterWith: scenarios.filter(sc => RANK[sc.statuses[i]] > RANK[statuses[i]]).map(sc => ({ mega: sc.mega, status: sc.statuses[i] })) } : {}),
       ohkos: koList(answers, a => a.mon, a => a.takesKoChance, a => a.takesKo),
       answers,
     };
   });
 
   // ── Roll-ups ────────────────────────────────────────────────────────────────
-  const { teamScore, share } = scoreStatuses(statuses, opponents);
+  const { teamScore, share } = best;
 
   const team = yours.map((you, y) => {
     const mine = threats.map(t => t.answers[y]);
@@ -389,6 +442,10 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
     teamScore,
     usageShare: { covered: round1(share.covered * 100), thin: round1(share.thin * 100), unanswered: round1(share.unanswered * 100) },
     megas: yours.filter(y => isMega(y.name)).map(y => y.name),
+    megaRule,
+    megaScenarios: multiMega ? scenarios.map(sc => ({ mega: sc.mega, teamScore: sc.teamScore,
+      unanswered: opponents.filter((o, i) => sc.statuses[i] === 'unanswered').map(o => o.name) })) : null,
+    playsMega: multiMega ? best.mega : null,
     team,
     problems: threats.filter(t => t.status !== 'covered').map(t => ({ name: t.name, usagePct: t.usagePct, status: t.status, ohkos: t.ohkos })),
     notableMoves,

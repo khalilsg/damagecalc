@@ -150,6 +150,17 @@ that hold on every roll.
 | **ok** | deals ≥50% and survives its best hit |
 | none | anything else |
 
+**Two or more Megas.** Only one Pokémon can Mega Evolve in a battle, so
+answers aren't counted across all six as Megas at once. The report scores one
+scenario per Mega, with that Mega as the one that evolves, and leads with the
+best (`playsMega`); `megaScenarios` gives each scenario's score and
+unanswered opponents, and `threats[].betterWith` names opponents a different
+choice handles better. With `--mega-rule evolve` (default) the other Megas
+play as their base forme, holding their stone, with a base ability; that is
+the rule Pokémon Showdown enforces. With `--mega-rule bring` they sit out, for
+the stricter reading that only one Mega may be brought (as
+docs/lead-selector.md assumes). `candidates` applies the same rule.
+
 | Opponent status | Rule | Score |
 |---|---|---|
 | **covered** | two or more answers, at least one strong | 1 |
@@ -166,7 +177,8 @@ prediction of win rate.
 { format, rolls, battles, top, extra, teamScore,         // top: usage opponents; extra: --extra opponents
   skipped: [{ name, usagePct, reason, source }],  // opponents the calc can't build
   usageShare: { covered, thin, unanswered },      // % of top-N usage
-  megas: string[],
+  megas: string[], megaRule, playsMega,              // playsMega: null with fewer than 2 Megas
+  megaScenarios: [{ mega, teamScore, unanswered: string[] }] | null,
   team: [{ name, speed, answers, strongAnswers, answersUsagePct,
            outspeedsUsagePct, ohkoedBy: [{ name, ko, chance }] }],
   problems: [{ name, usagePct, status, ohkos: [{ name, ko, chance }] }],

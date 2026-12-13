@@ -307,3 +307,49 @@ describe('hits from uncommon moves', () => {
     for (const o of t.ohkos) assert.deepEqual([o.move, o.movePct, o.uncommonMove], ['Rock Slide', 30, true]);
   });
 });
+
+describe('teams with two Megas', () => {
+  const twoMegas = parseSets(`Charizard @ Charizardite Y
+Ability: Blaze
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Heat Wave
+- Solar Beam
+
+Blastoise-Mega @ Blastoisinite
+Ability: Mega Launcher
+EVs: 2 HP / 32 SpA / 32 Spe
+Modest Nature
+- Water Pulse
+- Dark Pulse
+
+Garchomp @ Life Orb
+Ability: Rough Skin
+EVs: 2 HP / 32 Atk / 32 Spe
+Jolly Nature
+- Earthquake
+- Dragon Claw`);
+
+  it('scores one scenario per Mega and leads with the best', () => {
+    const r = buildMetaReport(twoMegas, chaos, { top: 3 });
+    assert.equal(r.megaRule, 'evolve');
+    assert.deepEqual(r.megaScenarios.map(s => s.mega), ['Charizard-Mega-Y', 'Blastoise-Mega']);
+    assert.equal(r.teamScore, Math.max(...r.megaScenarios.map(s => s.teamScore)));
+    assert.equal(r.playsMega, r.megaScenarios.find(s => s.teamScore === r.teamScore).mega);
+    for (const t of r.threats) assert.ok(Array.isArray(t.betterWith));
+  });
+  it('counts the other Megas as base formes (evolve) or not at all (bring)', () => {
+    const evolve = buildMetaReport(twoMegas, chaos, { top: 3, megaRule: 'evolve' });
+    const bring  = buildMetaReport(twoMegas, chaos, { top: 3, megaRule: 'bring' });
+    // A base forme can only add answers.
+    for (let i = 0; i < 2; i++) assert.ok(evolve.megaScenarios[i].teamScore >= bring.megaScenarios[i].teamScore);
+    assert.equal(bring.megaRule, 'bring');
+    assert.throws(() => buildMetaReport(twoMegas, chaos, { top: 3, megaRule: 'any' }), /megaRule/);
+  });
+  it('leaves one-Mega teams as they were', () => {
+    const r = buildMetaReport(team, chaos, { top: 3 });
+    assert.equal(r.megaScenarios, null);
+    assert.equal(r.playsMega, null);
+    assert.ok(!('betterWith' in r.threats[0]));
+  });
+});

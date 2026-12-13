@@ -25,6 +25,7 @@ program
   .option('--format <id>', 'usage file id or its ending, e.g. "regmcbo3" or "regmd" (default: newest bundled Smogon format)')
   .option('--top <n>', 'how many of the most-used Pokémon to test against (0 with --extra: extras only)', '40')
   .option('--extra <file>', 'extra opponents: Showdown-paste sets, each with a "Weight: N%" line (assumed share of teams)')
+  .option('--mega-rule <rule>', 'with 2+ Megas: "evolve" (one Mega Evolution per battle, as Showdown enforces; default) or "bring" (one Mega per bring)', 'evolve')
   .option('--rolls <rule>', '"likely" (median roll; default) or "strict" (your lowest roll against their highest)', 'likely')
   .option('--json', 'print JSON instead of text')
   .option('--all', 'text mode: list every opponent, not only the problem ones')
@@ -60,7 +61,7 @@ let report;
 try {
   const sets = parseSets(text);
   if (sets.length === 0) die('No Pokémon found in the paste.');
-  report = buildMetaReport(sets, chaos, { top, extra, rolls: opts.rolls });
+  report = buildMetaReport(sets, chaos, { top, extra, rolls: opts.rolls, megaRule: opts.megaRule });
 } catch (e) { die(e.message); }
 
 report.source = usage.source;
@@ -101,7 +102,12 @@ function printText(r) {
     console.log('\nCommon in the top usage');
     for (const [move, users] of Object.entries(r.notableMoves)) console.log(`  ${move}: ${users.join(', ')}`);
   }
-  if (r.megas.length > 1) console.log(`\nMegas on team: ${r.megas.join(', ')} (all may be brought; only one can Mega Evolve per battle)`);
+  if (r.megaScenarios) {
+    console.log(`\nMegas: ${r.megas.join(', ')}. Rule: ${r.megaRule === 'evolve' ? 'one Mega Evolution per battle; the others play as their base forme' : 'one Mega per bring; the others sit out'} (--mega-rule).`);
+    console.log(`  Score by which Mega evolves: ${r.megaScenarios.map(s => `${s.mega} ${s.teamScore}`).join(', ')}. This report uses ${r.playsMega}.`);
+    const swing = r.threats.filter(t => t.betterWith?.length);
+    if (swing.length) console.log(`  Handled better with another Mega: ${swing.map(t => `${t.name} (${t.betterWith.map(b => `${b.status} with ${b.mega}`).join(', ')})`).join('; ')}`);
+  }
   if (r.source.kind === 'limitless') {
     const counts = Object.values(r.source.spreadSources ?? {});
     const total = counts.reduce((a, b) => a + b, 0) || 1;

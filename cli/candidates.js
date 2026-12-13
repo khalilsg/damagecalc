@@ -34,6 +34,7 @@ program
   .option('--extra <file>', 'extra opponents with a "Weight: N%" line each, as in team-report')
   .option('--min-usage <pct>', 'only try Pokémon with at least this usage %', '0')
   .option('--limit <n>', 'how many candidates to list', '15')
+  .option('--mega-rule <rule>', 'with 2+ Megas: "evolve" (one Mega Evolution per battle, as Showdown enforces; default) or "bring" (one Mega per bring)', 'evolve')
   .option('--rolls <rule>', '"likely" (median roll; default) or "strict", as in team-report', 'likely')
   .option('--json', 'print JSON instead of text')
   .option('--refresh', 'refetch Pokémon Showdown data instead of using the day-old cache')
@@ -112,7 +113,7 @@ try {
     source: usage.source,
     slot,
     replacing: currentSet ? resolveSpeciesName(currentSet.name) : null,
-    ...rankCandidates({ fixedSets, currentSet, candidates, chaosData: usage.chaos, top, extra, limit, rolls: opts.rolls }),
+    ...rankCandidates({ fixedSets, currentSet, candidates, chaosData: usage.chaos, top, extra, limit, rolls: opts.rolls, megaRule: opts.megaRule }),
     rejected: Object.fromEntries(Object.entries(rejected).map(([reason, names]) => [reason, { count: names.length, examples: names.slice(0, 8) }])),
   };
 } catch (e) { die(e.message); }
@@ -131,6 +132,7 @@ function printText(r) {
     const fixes = c.fixes.slice(0, 4).map(f => `${f.name} ${f.usagePct}% (${f.from}→${f.to})`).join(', ');
     console.log(`  ${pad(i + 1, 4)}${pad(c.name, 20)}${pad(`${c.usagePct}%`, 8)}${pad(c.teamScore, 7)}${pad(`${c.delta >= 0 ? '+' : ''}${c.delta}`, 8)}${fixes || '—'}${c.fixes.length > 4 ? ` +${c.fixes.length - 4} more` : ''}`);
     console.log(`      ${c.set.item ? `@ ${c.set.item}, ` : ''}${c.set.ability ?? ''}, ${c.set.nature} ${evLine(c.set.evs)}: ${c.set.moves.join(' / ')}`);
+    if (c.playsMega) console.log(`      two Megas: scored with ${c.playsMega} as the one that evolves`);
     if (c.breaks.length) console.log(`      worse vs ${c.breaks.slice(0, 4).map(b => `${b.name} (${b.from}→${b.to})`).join(', ')}`);
   });
   const rej = Object.entries(r.rejected);

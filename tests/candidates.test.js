@@ -93,3 +93,16 @@ Careful Nature
     assert.equal(rankCandidates({ fixedSets: five, candidates, chaosData: chaos, top: 4, limit: 2 }).candidates.length, 2);
   });
 });
+
+describe('rankCandidates — Megas', () => {
+  it('scores a second Mega under the one-Mega-Evolution rule', () => {
+    const mega = { name: 'Charizard-Mega-Y', usage: 0.2, set: usageSet('Charizard-Mega-Y', chaos.data['Charizard-Mega-Y']).set };
+    const garchomp = { name: 'Garchomp', usage: 0.3, set: usageSet('Garchomp', chaos.data.Garchomp).set };
+    const other = parseSets('Blastoise-Mega @ Blastoisinite\nAbility: Mega Launcher\nEVs: 2 HP / 32 SpA / 32 Spe\nModest Nature\n- Water Pulse');
+    const r = rankCandidates({ fixedSets: other, candidates: [mega, garchomp], chaosData: chaos, top: 4 });
+    const zard = r.candidates.find(c => c.name === 'Charizard-Mega-Y');
+    assert.ok(['Charizard-Mega-Y', 'Blastoise-Mega'].includes(zard.playsMega));
+    const full = buildMetaReport([...other, mega.set], chaos, { top: 4 });
+    assert.equal(zard.teamScore, full.teamScore);
+  });
+});
