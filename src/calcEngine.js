@@ -27,13 +27,13 @@ const MOVES_TO_SKIP = new Set([
 ]);
 
 // Champions format: EVs out of 32 (not 252).
-const OFFENSE_ARCHETYPES = [
+export const OFFENSE_ARCHETYPES = [
   { label: 'Max SpAtk',   nature: 'Modest',  evs: { hp: 0, atk: 0,  def: 0, spa: 32, spd: 0, spe: 0 } },
   { label: 'Max Atk',     nature: 'Adamant', evs: { hp: 0, atk: 32, def: 0, spa: 0,  spd: 0, spe: 0 } },
   { label: 'Min Offense', nature: 'Serious', evs: { hp: 0, atk: 0,  def: 0, spa: 0,  spd: 0, spe: 0 } },
 ];
 
-const DEFENSE_ARCHETYPES = [
+export const DEFENSE_ARCHETYPES = [
   { label: 'Max SpDef',   nature: 'Calm',    evs: { hp: 32, atk: 0, def: 0,  spa: 0, spd: 32, spe: 0 } },
   { label: 'Max Def',     nature: 'Bold',    evs: { hp: 32, atk: 0, def: 32, spa: 0, spd: 0,  spe: 0 } },
   { label: 'Min Defense', nature: 'Serious', evs: { hp: 0,  atk: 0, def: 0,  spa: 0, spd: 0,  spe: 0 } },

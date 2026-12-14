@@ -10,12 +10,14 @@
  * so a single calc agrees with that tab. Modeling limits:
  *   - each opponent's answers are judged on its most-used spread and item, with
  *     its most-used ability when the data has abilities (a Mega always has its
- *     Mega ability), else the calc's default. Damage is also run against each of
- *     its other common spreads (up to SPREADS_MAX, each on at least
- *     SPREAD_SHARE_MIN of its sets): acrossSpreads gives the range and a
- *     share-weighted KO chance, and every spread says where it came from.
- *     Tournament lists have no stat points, so their spreads are borrowed from
- *     Smogon files of earlier regulations by nature, or guessed
+ *     Mega ability), else the calc's default. Tournament lists have no stat
+ *     points, so their spreads are borrowed from Smogon files of earlier
+ *     regulations by nature, or guessed; the spread's source is reported.
+ *   - `bounds` gives the range the way the damage calc page does: the same
+ *     opponent (item, ability, moves) built from the page's archetypes, so your
+ *     hit runs from its max-Def or max-SpD spread (Bold / Calm 32 HP + 32) to no
+ *     bulk at all (Serious, no points), and its hit from no offense to max Atk
+ *     or max SpA (Adamant / Modest 32)
  *   - each opponent carries only the moves seen on at least MOVE_SHARE_MIN of
  *     its sets (the Lead Selector tab still uses its 8 most-used moves)
  *   - damage is the best single move, at full HP, with no Protect, redirection,
@@ -39,7 +41,7 @@
  */
 
 import { Generations, Field } from '@smogon/calc';
-import { resolveSpeciesName, resolveSpeciesExact, megaFormeFor } from './calcEngine.js';
+import { resolveSpeciesName, resolveSpeciesExact, megaFormeFor, DEFENSE_ARCHETYPES, OFFENSE_ARCHETYPES } from './calcEngine.js';
 import { getOpponentRep, parseSpread, KNOWN_FORMATS } from './leadSelector/chaos.js';
 import { bestDamage, buildYourPokemon, buildOpponentPokemon, isMega } from './leadSelector/score.js';
 import { parseSets } from './parser.js';
@@ -71,10 +73,17 @@ export const MOVE_SHARE_MIN = 0.25;
 /** Below this share, a hit is flagged as relying on an uncommon move. */
 export const MOVE_SHARE_COMMON = 0.5;
 
-/** Damage is also run against up to this many of an opponent's spreads… */
-export const SPREADS_MAX = 5;
-/** …each on at least this share of its sets. */
-export const SPREAD_SHARE_MIN = 0.05;
+// The damage calc page's archetypes (src/calcEngine.js), by role.
+const ARCH = {
+  maxSpd: DEFENSE_ARCHETYPES.find(a => a.label === 'Max SpDef'),
+  maxDef: DEFENSE_ARCHETYPES.find(a => a.label === 'Max Def'),
+  minDef: DEFENSE_ARCHETYPES.find(a => a.label === 'Min Defense'),
+  maxSpa: OFFENSE_ARCHETYPES.find(a => a.label === 'Max SpAtk'),
+  maxAtk: OFFENSE_ARCHETYPES.find(a => a.label === 'Max Atk'),
+  minOff: OFFENSE_ARCHETYPES.find(a => a.label === 'Min Offense'),
+};
+// The page's speed scenarios: max Speed with a +Spe nature, and no Speed points.
+const SPEED_ARCH = { max: { nature: 'Jolly', evs: { spe: 32 } }, min: { nature: 'Serious', evs: {} } };
 
 export const STATUS_POINTS = { covered: 1, thin: 0.5, unanswered: 0 };
 
@@ -265,7 +274,6 @@ function prepareExtra(extra) {
       name: you.name, usage, item: set.item ?? null,
       spread: { nature: set.nature, evs: set.evs },
       pokemon: you.pokemon, moves: you.moves,
-      spreads: [{ nature: set.nature, evs: set.evs, share: 1, source: 'extra', pokemon: you.pokemon, speed: you.speed }],
       moveShares: you.moves.map(move => ({ move, pct: 100 })),
       speed: you.speed, field: you.field, source: 'extra',
     });
@@ -293,18 +301,16 @@ function prepareOpponents(chaosData, top) {
       continue;
     }
     const moves = likelyMoves(entry);
-    // The spread answers are judged on (rep's) first, then the other common ones.
-    const listed = spreadList(entry, chaosData.info?.metagame ?? null);
+    // Where its most-used spread came from, and how common it is.
     const repKey = Object.keys(entry.Spreads ?? {})[0];
-    const first = listed.find(x => x.spread === repKey);
-    const tested = first ? [first, ...listed.filter(x => x !== first && x.share >= SPREAD_SHARE_MIN)].slice(0, SPREADS_MAX) : [];
-    const spreads = tested.map((x, i) => {
-      const spread = parseSpread(x.spread);
-      const variant = i === 0 ? pokemon : buildOpponentPokemon({ ...rep, spread, name: calcName, ability: pokemon.ability });
-      return { ...spread, share: x.share, source: x.source, pokemon: variant, speed: effectiveSpeed(variant) };
-    });
+    const listed = spreadList(entry, chaosData.info?.metagame ?? null).find(x => x.spread === repKey);
+    const spreadInfo = listed ? { source: listed.source, sourceLabel: spreadSourceLabel(listed.source), sharePct: round1(listed.share * 100) } : null;
+    // The same opponent (item, ability) built from each of the calc page's archetypes.
+    const as = arch => buildOpponentPokemon({ ...rep, spread: arch, name: calcName, ability: pokemon.ability });
+    const bounds = Object.fromEntries(Object.entries(ARCH).map(([k, a]) => [k, as(a)]));
+    const speedRange = { min: effectiveSpeed(as(SPEED_ARCH.min)), max: effectiveSpeed(as(SPEED_ARCH.max)) };
     opponents.push({
-      ...rep, pokemon, spreads,
+      ...rep, pokemon, spreadInfo, bounds, speedRange,
       moves: moves.map(m => m.name),
       moveShares: moves.map(m => ({ move: m.name, pct: round1(m.share * 100) })),
       speed: effectiveSpeed(pokemon), field: fieldFor(pokemon), source: 'usage',
@@ -333,54 +339,73 @@ export function prepareMeta(chaosData, { top = 40, extra = [] } = {}) {
 }
 
 /**
- * Range over an opponent's spreads: lowest roll, highest roll, and the KO
- * chance weighted by each spread's share (with its lowest and highest).
+ * The stats a move uses: the attacker's (atk, spa, def for Body Press, or
+ * 'target' for Foul Play) and the defender's (def, or spd). null: no damage.
  */
-function rangeOver(hits, shares) {
-  const w = shares.reduce((a, b) => a + b, 0) || 1;
-  const ko = hits.map(h => h.koChance);
+function moveStats(name) {
+  const m = gen.moves.get(toId(name));
+  if (!m || !(m.basePower > 0) || m.category === 'Status') return null;
   return {
-    minPct: round1(Math.min(...hits.map(h => h.minPct))),
-    maxPct: round1(Math.max(...hits.map(h => h.pct))),
-    koChance: round1(100 * hits.reduce((a, h, i) => a + h.koChance * shares[i], 0) / w),
-    koChanceMin: round1(100 * Math.min(...ko)),
-    koChanceMax: round1(100 * Math.max(...ko)),
+    atk: m.overrideOffensivePokemon === 'target' ? 'target' : m.overrideOffensiveStat ?? (m.category === 'Special' ? 'spa' : 'atk'),
+    def: m.overrideDefensiveStat ?? (m.category === 'Special' ? 'spd' : 'def'),
+  };
+}
+
+const better = (a, b) => (b.medPct > a.medPct ? b : a);
+
+/**
+ * Your best hit on the opponent's bulkiest and frailest archetypes, and its
+ * best hit on you from its weakest and strongest. Each move meets the
+ * archetype that matters for it: a special move the max-SpD one, Psyshock the
+ * max-Def one; a special attacker the max-SpA one, Body Press the max-Def one.
+ */
+function boundsFor(you, opp) {
+  const b = opp.bounds;
+  const byStat = (moves, side) => {
+    const out = {};
+    for (const mv of moves) { const st = moveStats(mv); if (st) (out[st[side]] ??= []).push(mv); }
+    return out;
+  };
+  const dmg = (atk, def, moves, field) => sashCap(bestDamage(atk, def, moves, field, 'median'), def);
+  const yours = byStat(you.moves, 'def');
+  const outLow = [['def', b.maxDef], ['spd', b.maxSpd]]
+    .filter(([k]) => yours[k]).map(([k, def]) => dmg(you.pokemon, def, yours[k], you.field)).reduce(better, { medPct: -1, pct: 0, minPct: 0, koChance: 0, moveName: null });
+  const outHigh = dmg(you.pokemon, b.minDef, you.moves, you.field);
+  const theirs = byStat(opp.moves, 'atk');
+  const strongest = { atk: b.maxAtk, spa: b.maxSpa, def: b.maxDef, target: b.minOff };
+  const takenLow = dmg(b.minOff, you.pokemon, opp.moves, opp.field);
+  const takenHigh = Object.entries(theirs).map(([k, moves]) => dmg(strongest[k], you.pokemon, moves, opp.field))
+    .reduce(better, { medPct: -1, pct: 0, minPct: 0, koChance: 0, moveName: null });
+  const side = (lo, hi) => ({
+    minPct: round1(lo.minPct), maxPct: round1(hi.pct),
+    koChanceMin: round1(lo.koChance * 100), koChanceMax: round1(hi.koChance * 100),
+    moveMin: lo.moveName, moveMax: hi.moveName,
+  });
+  const ohko = h => h.koChance >= 0.5;   // the summary's verdict: an OHKO at least half the time
+  return {
+    out: side(outLow, outHigh),
+    taken: side(takenLow, takenHigh),
+    outspeedsAll: you.speed > opp.speedRange.max,
+    outspeedsNone: you.speed <= opp.speedRange.min,
+    spreadSensitive: { out: ohko(outLow) !== ohko(outHigh), taken: ohko(takenLow) !== ohko(takenHigh) },
   };
 }
 
 /**
  * One of your Pokémon against every opponent: one answer per opponent.
- * The answer is judged on the opponent's most-used spread; with `spreads`
- * (default), acrossSpreads also gives damage both ways over its other common
- * spreads, and spreadSensitive says whether it is an OHKO (at least half the
- * rolls) on some of them and not on others.
+ * The answer is judged on the opponent's most-used spread; with `bounds`
+ * (default), `bounds` also gives damage both ways at the calc page's
+ * archetypes (see boundsFor), and spreadSensitive says whether it is an OHKO
+ * (at least half the rolls) at one end and not the other.
  * @param {'likely'|'strict'} [rolls='likely']  see ROLL_RULES
  */
-export function answerRow(you, opponents, rolls = 'likely', { spreads = true } = {}) {
+export function answerRow(you, opponents, rolls = 'likely', { bounds = true } = {}) {
   const rule = ROLL_RULES[rolls];
   if (!rule) throw new Error(`rolls must be "likely" or "strict" (got "${rolls}").`);
   return opponents.map(opp => {
     const hit   = sashCap(bestDamage(you.pokemon, opp.pokemon, you.moves, you.field, 'median'), opp.pokemon);
     const taken = sashCap(bestDamage(opp.pokemon, you.pokemon, opp.moves, opp.field, 'median'), you.pokemon);
     const outspeeds = you.speed > opp.speed;
-    let acrossSpreads = null;
-    const variants = spreads ? opp.spreads ?? [] : [];
-    if (variants.length > 1) {
-      const shares = variants.map(v => v.share);
-      const outs  = variants.map((v, i) => i === 0 ? hit : sashCap(bestDamage(you.pokemon, v.pokemon, you.moves, you.field, 'median'), v.pokemon));
-      const takes = variants.map((v, i) => i === 0 ? taken : sashCap(bestDamage(v.pokemon, you.pokemon, opp.moves, opp.field, 'median'), you.pokemon));
-      // The verdict the summary uses: an OHKO at least half the time, or not.
-      const flips = hs => new Set(hs.map(h => h.koChance >= 0.5)).size > 1;
-      acrossSpreads = {
-        spreads: variants.length,
-        coversPct: round1(100 * shares.reduce((a, b) => a + b, 0)),
-        out: rangeOver(outs, shares),
-        taken: rangeOver(takes, shares),
-        outspeedsAll: variants.every(v => you.speed > v.speed),
-        outspeedsNone: variants.every(v => you.speed <= v.speed),
-        spreadSensitive: { out: flips(outs), taken: flips(takes) },
-      };
-    }
     return {
       mon: you.name,
       move: hit.moveName,
@@ -393,7 +418,7 @@ export function answerRow(you, opponents, rolls = 'likely', { spreads = true } =
       takesKo: koLabel(taken.koChance), takesKoChance: round1(taken.koChance * 100),
       outspeeds,
       quality: answerQuality({ out: hit[rule.out], taken: taken[rule.taken], outspeeds }),
-      acrossSpreads,
+      bounds: bounds && opp.bounds ? boundsFor(you, opp) : null,
     };
   });
 }
@@ -477,7 +502,7 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
   const multiMega = yours.filter(y => isMega(y.name)).length > 1;
   const members = yours.map((you, k) => ({
     name: you.name, isMega: isMega(you.name), row: rows[k],
-    baseRow: multiMega && megaRule === 'evolve' && isMega(you.name) ? answerRow(prepareSet(yourSets[k], { asBase: true }), opponents, rolls) : undefined,
+    baseRow: multiMega && megaRule === 'evolve' && isMega(you.name) ? answerRow(prepareSet(yourSets[k], { asBase: true }), opponents, rolls, { bounds: false }) : undefined,
   }));
   const { best, scenarios } = scoreWithMegas(members, opponents, megaRule);
   const statuses = best.statuses;
@@ -491,9 +516,8 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
       ability: opp.pokemon.ability ?? null,
       source: opp.source,
       spread: opp.spread,
-      // Every spread damage was run against, most-used first; the first is the one answers are judged on.
-      spreads: (opp.spreads ?? []).map(v => ({ nature: v.nature, evs: v.evs, sharePct: round1(v.share * 100),
-        source: v.source, sourceLabel: v.source === 'extra' ? 'your --extra file' : spreadSourceLabel(v.source), speed: v.speed })),
+      spreadSource: opp.spreadInfo ?? (opp.source === 'extra' ? { source: 'extra', sourceLabel: 'your --extra file', sharePct: null } : null),
+      speedRange: opp.speedRange ?? null,   // no Speed points to max Speed with a +Spe nature (Choice Scarf counted)
       moves: opp.moveShares,
       speed: opp.speed,
       status: statuses[i],
@@ -543,14 +567,15 @@ export function buildMetaReport(yourSets, chaosData, { top = 40, extra = [], rol
       ohkos: threats.filter(t => sure({ ko: t.answers[y].ko })).map(t => t.name),
       ohkoedBy: m.ohkoedBy.filter(sure).map(o => o.name),
     })),
-    // OHKOs (at least half the rolls) on some of the opponent's spreads and not
-    // others: worth a closer look. Most-used opponents first.
+    // OHKOs (at least half the rolls) at one end of the opponent's range and not
+    // the other: they depend on its spread. Most-used opponents first; ko is
+    // the verdict on its most-used spread.
     spreadSensitive: threats.flatMap(t => t.answers.flatMap(a => {
-      const x = a.acrossSpreads;
+      const x = a.bounds;
       if (!x) return [];
       const rows = [];
-      if (x.spreadSensitive.out) rows.push({ attacker: a.mon, defender: t.name, opponentUsagePct: t.usagePct, move: a.move, ...x.out });
-      if (x.spreadSensitive.taken) rows.push({ attacker: t.name, defender: a.mon, opponentUsagePct: t.usagePct, move: a.takesMove, ...x.taken });
+      if (x.spreadSensitive.out) rows.push({ attacker: a.mon, defender: t.name, opponentUsagePct: t.usagePct, ko: a.ko, koChance: a.koChance, ...x.out });
+      if (x.spreadSensitive.taken) rows.push({ attacker: t.name, defender: a.mon, opponentUsagePct: t.usagePct, ko: a.takesKo, koChance: a.takesKoChance, ...x.taken });
       return rows;
     })).sort((a, b) => b.opponentUsagePct - a.opponentUsagePct),
     speed: {

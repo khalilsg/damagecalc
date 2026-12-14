@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { computeOptimize, koTier, defenseHit, KO_TIERS } from '../pokebench/optimize.js';
 import { makePokemon, runCalc } from '../pokebench/calc.js';
 import { parseOpponents } from '../pokebench/chaos.js';
+import { defenseArchetypes, offenseArchetypes, runOffensiveCheck } from '../pokebench/simulate.js';
 
 const opp = (name, moves, spread, item, entry) => ({
   name, usagePct: 0.3,
@@ -115,5 +116,28 @@ describe('opponent spread sources', () => {
     const out = computeOptimize({ ...incineroar }, [opps[0]]);
     assert.deepEqual(out.opponents[0].spread, { nature: 'Careful', evs: { hp: 32, atk: 0, def: 19, spa: 0, spd: 15, spe: 0 },
       source: 'gen9championsvgc2026regmcbo3', sharePct: 60 });
+  });
+});
+
+describe('ranges use the calc page\'s archetypes', () => {
+  it('a move meets the defense it hits, and no bulk', () => {
+    assert.deepEqual(defenseArchetypes('Moonblast').map(a => a.label), ['Max SpDef', 'Min Defense']);
+    assert.deepEqual(defenseArchetypes('Earthquake').map(a => a.label), ['Max Def', 'Min Defense']);
+    assert.deepEqual(defenseArchetypes('Psyshock').map(a => a.label), ['Max Def', 'Min Defense']);
+  });
+  it('an attacker runs from no offense to the stat its move uses', () => {
+    assert.deepEqual(offenseArchetypes('Moonblast').map(a => a.label), ['Min Offense', 'Max SpAtk']);
+    assert.deepEqual(offenseArchetypes('Earthquake').map(a => a.label), ['Min Offense', 'Max Atk']);
+    assert.deepEqual(offenseArchetypes('Body Press').map(a => a.label), ['Min Offense', 'Max Def']);
+    assert.deepEqual(offenseArchetypes('Foul Play').map(a => a.label), ['Min Offense']);
+  });
+  it('the offensive check spans max SpD to no bulk, whatever its usage spreads', () => {
+    const opp = { name: 'Grimmsnarl', usagePct: 0.3, moves: [], items: [{ name: 'Light Clay', pct: 1 }],
+      spreads: [{ nature: 'Careful', evs: { hp: 32, atk: 0, def: 19, spa: 0, spd: 15, spe: 0 } }] };
+    const spec = { resolvedName: 'Regieleki', nature: 'Modest', evs: { hp: 0, atk: 0, def: 0, spa: 32, spd: 0, spe: 32 }, item: 'Choice Specs', boosts: {}, moves: ['Thunderbolt'] };
+    const [res] = runOffensiveCheck(spec, [opp]);
+    const at = (nature, evs) => runCalc(makePokemon('Regieleki', { nature: 'Modest', evs: spec.evs }, 'Choice Specs'), makePokemon('Grimmsnarl', { nature, evs }, 'Light Clay'), 'Thunderbolt');
+    assert.equal(res.moveRows[0].minPct, at('Calm', { hp: 32, spd: 32 }).minPct);
+    assert.equal(res.moveRows[0].maxPct, at('Serious', {}).maxPct);
   });
 });

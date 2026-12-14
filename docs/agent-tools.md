@@ -129,22 +129,20 @@ Files written before `update-chaos` started storing each species' set count
 only allow an estimate of that count, which makes shares read a little high.
 An opponent the damage calc can't build is listed under `skipped`, not dropped.
 
-**Spreads.** Answers are judged on each opponent's most-used spread, but
-damage is also run both ways against its other common spreads: up to 5
-(`SPREADS_MAX`), each on at least 5% of its sets (`SPREAD_SHARE_MIN`).
-`acrossSpreads` on each answer gives the lowest and highest roll over them,
-a KO chance weighted by each spread's share (with the lowest and highest per
-spread), and whether you outspeed all of them. When a hit is an OHKO (at
-least half the rolls) on some of the spreads and not on others, the matchup
-is listed under
-`summary.spreadSensitive` ("OHKOs that depend on the opponent's spread" in
-the text): read those as uncertain rather than settled. Each threat lists the
-spreads tested, with their share of its sets and where each came from:
-`source` is the usage file's id for Smogon data; for tournament data it is
-the Smogon file it was borrowed from (by nature; see `import-limitless`) or
-`guess`, and `sourceLabel` spells it out ("VGC 2026 Reg MC Bo3", "guessed from
-its nature"). The text output lists them for each opponent it details
-(`--all` for every one).
+**Spreads.** Answers are judged on each opponent's most-used spread
+(`spreadSource` says where it came from and how common it is). The range
+around it is built the way the damage calc page builds it, from the same
+archetypes (`src/calcEngine.js`): the same opponent, item and ability, with
+the spread swapped. Your hit runs from its max-Def or max-SpD spread (Bold or
+Calm, 32 HP and 32 in the defense the move hits; Psyshock hits Def) to no bulk
+at all (Serious, no points). Its hit on you runs from no offense to max Atk or
+max SpA (Adamant or Modest 32; Body Press uses the max-Def spread). Its speed
+runs from no Speed points to max Speed with a +Spe nature (`speedRange`).
+`bounds` on each answer gives these ranges and the KO chance at each end.
+When a hit is an OHKO (at least half the rolls) at one end and not the other,
+the matchup is listed under `summary.spreadSensitive` ("OHKOs that depend on
+the opponent's spread" in the text): read those as uncertain rather than
+settled. Most-used opponents come first.
 
 **Rolls and KO labels.** Every hit is reported as min, median and max % of
 the target's HP, plus the share of its 16 damage rolls that KO (multi-hit
@@ -206,7 +204,8 @@ output says so next to it.
     thin: [{ name, usagePct, answeredBy: string[] }],
     bigThreats: [{ name, usagePct, ohkos: [...] }],          // OHKO 2+ of yours, guaranteed or likely
     ohkoTable: [{ name, ohkos: string[], ohkoedBy: string[] }],  // guaranteed or likely
-    spreadSensitive: [{ attacker, defender, opponentUsagePct, move, minPct, maxPct, koChance, koChanceMin, koChanceMax }],  // most-used opponents first
+    spreadSensitive: [{ attacker, defender, opponentUsagePct, ko, koChance,      // ko, koChance: on its most-used spread
+                        minPct, maxPct, koChanceMin, koChanceMax, moveMin, moveMax }],  // most-used opponents first
     speed: { yours: [{ name, speed, fasterThanUsagePct }], fasterThanAll: [{ name, speed, usagePct }] } },
   usageShare: { covered, thin, unanswered },      // % of top-N usage
   megas: string[], megaRule, playsMega,              // playsMega: null with fewer than 2 Megas
@@ -216,16 +215,17 @@ output says so next to it.
   problems: [{ name, usagePct, status, ohkos: [{ name, ko, chance }] }],
   notableMoves: { "Tailwind": string[], "Trick Room": string[], "Fake Out": string[], … },
   threats: [{ name, source, usagePct, item, ability, spread, speed, status, ohkos,   // source: "usage" | "extra"
-              spreads: [{ nature, evs, sharePct, source, sourceLabel, speed }],  // tested; the first is judged on
+              spreadSource: { source, sourceLabel, sharePct } | null,   // of `spread`, the one it is judged on
+              speedRange: { min, max } | null,       // no Speed points to max Speed, +Spe nature
               moves: [{ move, pct }],             // the moves it is assumed to carry
               answers: [{ mon, move, minPct, medPct, maxPct, ko, koChance,
                           takesMove, takesMovePct, takesMinPct, takesMedPct, takesMaxPct,
                           takesKo, takesKoChance, outspeeds, quality,
-                          acrossSpreads: null | { spreads, coversPct,
-                            out: { minPct, maxPct, koChance, koChanceMin, koChanceMax },   // your hit, over its spreads
-                            taken: { … },                                                // its hit on you
+                          bounds: null | {                         // null for extras: their sets are exact
+                            out: { minPct, maxPct, koChanceMin, koChanceMax, moveMin, moveMax },  // max bulk → no bulk
+                            taken: { … },                                                         // no offense → max offense
                             outspeedsAll, outspeedsNone,
-                            spreadSensitive: { out, taken } } }] }],      // OHKO (≥ half the rolls) on some spreads, not others
+                            spreadSensitive: { out, taken } } }] }],      // OHKO (≥ half the rolls) at one end only
   roughScore: { teamScore, note } }
 // ko / takesKo: "guaranteed" | "likely" | "possible" | null; koChance: % of rolls that KO
 // ohkos / ohkoedBy: [{ name, ko, chance, move, movePct, uncommonMove }], most certain first
@@ -237,8 +237,8 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 
 **Limits — what the numbers don't see**
 
-- Each opponent is judged on its most-used spread and item, with its most-used ability, carrying only its common moves (see above); its other common spreads only feed `acrossSpreads` and `spreadSensitive`
-- Opponent spreads are assumed. Smogon files keep only each Pokémon's top 5 spreads; tournament lists have none, so theirs are borrowed from earlier regulations or guessed (each spread's `source` says which)
+- Each opponent is judged on its most-used spread and item, with its most-used ability, carrying only its common moves (see above); `bounds` gives the range from the calc page's archetypes, which keep its item and ability
+- The spread it is judged on is assumed: tournament lists have none, so it is borrowed from an earlier regulation's ladder or guessed (`spreadSource` says which)
 - Best single move at full HP: no Protect, redirection, Intimidate, Helping Hand, screens, or stat stages
 - IVs are taken from the paste as written; run `legality` first, since anything but 31 is illegal
 - Weather counts only when the attacker's own ability sets it; terrain is not applied
@@ -388,8 +388,8 @@ those not survived even at 32 HP / 32 with the boosting nature.
 ```
 
 Limits: one opponent spread and item each (its most-used; the text lists
-each with its share and source, and the standard check without `--optimize`
-covers each opponent's top 5 spreads); full HP, no
+each with its share and source; the standard check without `--optimize`
+ranges over the calc page's archetypes instead); full HP, no
 Intimidate, screens, terrain or stat stages; weather only from the attacker's
 own ability. The defense search leaves your other stats at 0, so check the
 whole spread with `team-report` afterwards. The text output uses the same
@@ -497,10 +497,9 @@ previous regulation banned are the ones that get guessed spreads. These are
 spreads from an earlier regulation's ladder, not what tournament players ran,
 and only the 5 most-used spreads each Smogon file keeps: the shares are of
 those 5, while on the ladder they often cover well under half of a
-Pokémon's sets (Charizard-Mega-Y's top two are 9% each). So read a high
-share as "most common of the known spreads", not as certainty;
-`team-report` lists them with their sources and the range of damage over
-them.
+Pokémon's sets (Charizard-Mega-Y's top two are 9% each). `team-report`
+judges on the most-used one and names its source; its ranges come from the
+calc page's archetypes and don't depend on these.
 
 **Fields.** Per species: `usage` (share of teams), `count`, and counts for
 `Moves`, `Items`, `Abilities` (ids, as in the Smogon files), `Natures`,

@@ -91,8 +91,8 @@ export function rankCandidates({ fixedSets, currentSet = null, candidates, chaos
   const { opponents } = meta;
 
   // A member's row, and (lazily) its base-forme row for when another Mega is the one that evolves.
-  // Statuses use each opponent's most-used spread only, so the other spreads aren't calculated.
-  const fast = { spreads: false };
+  // Statuses use each opponent's most-used spread only, so the archetype bounds aren't calculated.
+  const fast = { bounds: false };
   const member = set => {
     const you = prepareSet(set);
     const m = { name: you.name, isMega: isMega(you.name), you, row: answerRow(you, opponents, rolls, fast) };

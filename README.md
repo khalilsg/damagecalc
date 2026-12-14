@@ -241,11 +241,11 @@ Common Champions prefixes:
 
 ### Output
 
-**Offensive Check** — your moves vs. each opponent's common defensive spreads and items. Shows damage range and KO probability.
+**Offensive Check** — your moves vs. each opponent's top items, from its max-Def or max-SpD spread to no bulk (the Analysis archetypes above). Shows the damage range, and the KO chance on its most-used spread.
 
-**Defensive Check** — each opponent's top offensive moves vs. your spread. Shows incoming damage and whether you survive.
+**Defensive Check** — each opponent's top offensive moves vs. your spread, from no offense to max Atk or SpA. Shows incoming damage and whether you survive.
 
-**Speed Audit** — your speed vs. each opponent's range across their common spreads.
+**Speed Audit** — your speed vs. each opponent's range, from no Speed points to max Speed with a +Spe nature.
 
 ### Item Comparison
 

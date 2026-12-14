@@ -100,10 +100,10 @@ function printText(r) {
   });
   console.log(`  Faster than your whole team: ${list(S.speed.fasterThanAll.map(t => `${t.name} ${t.speed}`))}  (raw speed; Tailwind and Trick Room not simulated)`);
   if (S.spreadSensitive.length) {
-    console.log(`\nOHKOs on some of the opponent's common spreads but not others (${S.spreadSensitive.length}): damage over its spreads, OHKO chance weighted by spread share`);
+    console.log(`\nOHKOs that depend on the opponent's spread (${S.spreadSensitive.length}): range from max bulk / no offense to no bulk / max offense, as on the calc page`);
     const ss = S.spreadSensitive;
     for (const x of ss.slice(0, 10))
-      console.log(`  ${x.attacker} ${x.move} → ${x.defender} (${x.opponentUsagePct}%): ${x.minPct}–${x.maxPct}%, OHKO ${x.koChance}% (${x.koChanceMin}–${x.koChanceMax}% by spread)`);
+      console.log(`  ${x.attacker} → ${x.defender} (${x.opponentUsagePct}%): ${x.minPct}–${x.maxPct}% (${x.moveMax}), OHKO ${x.koChanceMin}–${x.koChanceMax}%; on its most-used spread ${x.koChance}%`);
     if (ss.length > 10) console.log(`  …and ${ss.length - 10} more (--json)`);
   }
 
@@ -113,16 +113,14 @@ function printText(r) {
   for (const t of detail) {
     console.log(`  ${t.name}${t.source === 'extra' ? ' (extra)' : ''} — ${t.usagePct}% ${t.source === 'extra' ? 'assumed ' : ''}usage, ${t.status}${t.item ? `, ${t.item}` : ''}${t.ability ? `, ${t.ability}` : ''}, Spe ${t.speed}`);
     console.log(`    assumed moves: ${t.moves.map(m => `${m.move} ${m.pct}%`).join(', ')}`);
-    if (t.spreads.length && t.source !== 'extra') {
-      const cover = Math.round(t.spreads.reduce((a, x) => a + x.sharePct, 0));
-      console.log(`    spreads (judged on the first; damage also run on the rest, ${cover}% of its sets): ${t.spreads.map(x => `${spreadText(x)} ${x.sharePct}% [${x.sourceLabel}]`).join('; ')}`);
-    }
-    const across = x => x ? ` [all spreads ${x.minPct}–${x.maxPct}%${x.koChanceMax > 0 ? `, OHKO ${x.koChance}%` : ''}]` : '';
+    if (t.spread && t.source !== 'extra')
+      console.log(`    judged on: ${spreadText(t.spread)}${t.spreadSource?.sharePct != null ? `, ${t.spreadSource.sharePct}% of its sets` : ''} [${t.spreadSource?.sourceLabel ?? 'source unknown'}]; Spe ${t.speedRange.min}–${t.speedRange.max} by spread`);
+    const range = x => x ? ` [any spread ${x.minPct}–${x.maxPct}%${x.koChanceMax > 0 ? `, OHKO ${x.koChanceMin}–${x.koChanceMax}%` : ''}]` : '';
     const best = [...t.answers].sort((a, b) => b.medPct - a.medPct)[0];
-    if (best?.move) console.log(`    best hit on it: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%${best.ko ? ` (${best.ko} OHKO)` : ''}${across(best.acrossSpreads?.out)}`);
+    if (best?.move) console.log(`    best hit on it: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%${best.ko ? ` (${best.ko} OHKO)` : ''}${range(best.bounds?.out)}`);
     if (t.ohkos.length) console.log(`    it OHKOs: ${t.ohkos.map(o => `${o.name} (${o.ko}${o.ko === 'guaranteed' ? '' : ` ${o.chance}%`}${o.uncommonMove ? `, needs ${o.move}, on ${o.movePct}% of its sets` : ''})`).join(', ')}`);
     for (const a of t.answers.filter(a => a.quality !== 'none'))
-      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%${a.ko ? ` (${a.ko} OHKO)` : ''}${across(a.acrossSpreads?.out)}, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${across(a.acrossSpreads?.taken)}${a.outspeeds ? (a.acrossSpreads && !a.acrossSpreads.outspeedsAll ? ', faster than its most-used spread only' : ', faster') : ''}`);
+      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%${a.ko ? ` (${a.ko} OHKO)` : ''}${range(a.bounds?.out)}, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${range(a.bounds?.taken)}${a.outspeeds ? (a.bounds && !a.bounds.outspeedsAll ? ', faster unless it runs more Speed' : ', faster') : ''}`);
     if (t.betterWith?.length) console.log(`    with another Mega: ${t.betterWith.map(b => `${b.status} with ${b.mega}`).join(', ')}`);
   }
 
@@ -138,7 +136,7 @@ function printText(r) {
     const counts = Object.values(r.source.spreadSources ?? {});
     const total = counts.reduce((a, b) => a + b, 0) || 1;
     const guessed = Math.round(100 * (r.source.spreadSources?.guess ?? 0) / total);
-    console.log(`\nOpponent spreads are assumed: tournament team lists have no stat points. For ${100 - guessed}% of Pokémon, spreads were borrowed by nature from Smogon usage files of earlier regulations; ${guessed}% were guessed from the nature (mostly Pokémon the last regulation banned). Smogon files keep only each Pokémon's 5 most-used spreads, so the shares are of those: on the ladder they often cover well under half of its sets. Each opponent's spreads and sources are listed above (--all for every opponent).`);
+    console.log(`\nOpponent spreads are assumed: tournament team lists have no stat points. For ${100 - guessed}% of Pokémon, spreads were borrowed by nature from Smogon usage files of earlier regulations; ${guessed}% were guessed from the nature (mostly Pokémon the last regulation banned). The bracketed ranges don't depend on them: they run from max bulk to none, as on the calc page.`);
   }
   for (const n of r.notes ?? []) console.log(`\nNote: ${n}`);
   console.log(r.rolls === 'strict'

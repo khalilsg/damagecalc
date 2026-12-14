@@ -3,7 +3,33 @@
  * Core simulation modes: offensive check, defensive check, speed audit.
  */
 
+import { Generations } from '@smogon/calc';
 import { makePokemon, runCalc, calcSpeed, isMoveUsable, resolveSpecies, getSpeciesData } from './calc.js';
+import { DEFENSE_ARCHETYPES, OFFENSE_ARCHETYPES } from '../src/calcEngine.js';
+
+const gen = Generations.get(9);
+const toId = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const arch = (list, label) => list.find(a => a.label === label);
+
+/**
+ * Opponent spreads, as the damage calc page builds them (src/calcEngine.js):
+ * a move meets the opponent's max-Def or max-SpD spread (whichever it hits)
+ * and no bulk at all; its moves come from no offense up to max Atk or max SpA.
+ * Speed runs from no Speed points to max Speed with a +Spe nature.
+ */
+export function defenseArchetypes(moveName) {
+  const m = gen.moves.get(toId(moveName));
+  const hits = m?.overrideDefensiveStat ?? (m?.category === 'Special' ? 'spd' : 'def');
+  return [arch(DEFENSE_ARCHETYPES, hits === 'spd' ? 'Max SpDef' : 'Max Def'), arch(DEFENSE_ARCHETYPES, 'Min Defense')];
+}
+export function offenseArchetypes(moveName) {
+  const m = gen.moves.get(toId(moveName));
+  const min = arch(OFFENSE_ARCHETYPES, 'Min Offense');
+  if (m?.overrideOffensivePokemon === 'target') return [min];                      // Foul Play
+  if (m?.overrideOffensiveStat === 'def') return [min, arch(DEFENSE_ARCHETYPES, 'Max Def')];  // Body Press
+  return [min, arch(OFFENSE_ARCHETYPES, m?.category === 'Special' ? 'Max SpAtk' : 'Max Atk')];
+}
+export const SPEED_SPREADS = { min: { nature: 'Serious', evs: { spe: 0 } }, max: { nature: 'Jolly', evs: { spe: 32 } } };
 
 // Moves that deal no damage — skip in offensive + defensive checks
 const SKIP_MOVES = new Set([
@@ -50,7 +76,8 @@ function fmtPct(n) { return n.toFixed(1); }
 
 /**
  * For each opponent, for each of the user's moves, compute:
- *   - Damage range vs opponent's top 5 spreads × top 3 items
+ *   - Damage range vs the opponent's max-Def or max-SpD spread and no bulk
+ *     (defenseArchetypes), × its top 3 items
  *   - Speed comparison
  *
  * Returns [
@@ -70,13 +97,12 @@ export function runOffensiveCheck(userSpec, opponents, fieldOptions = {}) {
     const oppData = getSpeciesData(resolvedOpp);
     if (!oppData) continue;
 
-    const oppSpreads = opp.spreads.slice(0, 5);
+    const oppSpreads = opp.spreads.slice(0, 1);   // the most-used spread: the KO text only
     const oppItems   = getTopItems(opp.items, 3);
 
     // Speed
-    const oppSpeeds  = oppSpreads.map(s => calcSpeed(oppData.baseStats.spe, s));
-    const minOppSpd  = oppSpreads.length ? Math.min(...oppSpeeds) : calcSpeed(oppData.baseStats.spe, { nature: 'Serious', evs: { spe: 0 } });
-    const maxOppSpd  = oppSpreads.length ? Math.max(...oppSpeeds) : calcSpeed(oppData.baseStats.spe, { nature: 'Jolly',   evs: { spe: 32 } });
+    const minOppSpd  = calcSpeed(oppData.baseStats.spe, SPEED_SPREADS.min);
+    const maxOppSpd  = calcSpeed(oppData.baseStats.spe, SPEED_SPREADS.max);
     const speedTag   = userSpeed > maxOppSpd ? 'Faster' : userSpeed < minOppSpd ? 'Slower' : 'Mixed';
 
     const moveRows = [];
@@ -85,7 +111,7 @@ export function runOffensiveCheck(userSpec, opponents, fieldOptions = {}) {
 
       const range = calcRangeAcrossSpreads(
         userSpec.resolvedName, userSpread, userSpec.item, userSpec.boosts,
-        resolvedOpp, oppSpreads.length ? oppSpreads : [{ nature: 'Serious', evs: {} }], oppItems, moveName, fieldOptions
+        resolvedOpp, defenseArchetypes(moveName), oppItems, moveName, fieldOptions
       );
       if (!range) continue;
 
@@ -107,7 +133,8 @@ export function runOffensiveCheck(userSpec, opponents, fieldOptions = {}) {
 
 /**
  * For each opponent, for each of their top 10 damaging moves, compute:
- *   - Incoming damage range from opponent's top 5 spreads × top 3 items
+ *   - Incoming damage range from the opponent with no offense up to max Atk
+ *     or max SpA (offenseArchetypes), × its top 3 items
  *
  * Returns [
  *   { opponentName, usagePct, moveRows }
@@ -124,17 +151,15 @@ export function runDefensiveCheck(userSpec, opponents, fieldOptions = {}) {
 
     const oppMoves   = opp.moves.map(m => m.name).filter(m => !isSkipped(m)).slice(0, 10);
     if (oppMoves.length === 0) continue;
-    const oppSpreads = opp.spreads.slice(0, 5);
     const oppItems   = getTopItems(opp.items, 3);
-
-    const fallbackSpread = { nature: 'Adamant', evs: {} };
-    const effectiveSpreads = oppSpreads.length ? oppSpreads : [fallbackSpread];
+    // The KO text uses its most-used spread (or the no-offense one without data).
+    const reprSpread = opp.spreads[0] ?? arch(OFFENSE_ARCHETYPES, 'Min Offense');
 
     const moveRows = [];
     for (const moveName of oppMoves) {
-      // Full range across all opponent spreads × items
+      // Full range across the offense archetypes × items
       const pcts = [];
-      for (const spread of effectiveSpreads) {
+      for (const spread of offenseArchetypes(moveName)) {
         for (const item of oppItems) {
           const atk = makePokemon(resolvedOpp, spread, item);
           const def = makePokemon(userSpec.resolvedName, userSpread, userSpec.item);
@@ -146,7 +171,7 @@ export function runDefensiveCheck(userSpec, opponents, fieldOptions = {}) {
 
       const minPct = Math.min(...pcts);
       const maxPct = Math.max(...pcts);
-      const koText = reprKoText(resolvedOpp, effectiveSpreads[0], oppItems[0], {}, userSpec.resolvedName, userSpread, userSpec.item, moveName, fieldOptions);
+      const koText = reprKoText(resolvedOpp, reprSpread, oppItems[0], {}, userSpec.resolvedName, userSpread, userSpec.item, moveName, fieldOptions);
 
       moveRows.push({ moveName, minPct, maxPct, kochanceText: koText, survives: maxPct < 100 });
     }
@@ -177,12 +202,8 @@ export function runSpeedAudit(userSpec, opponents) {
     const oppData = getSpeciesData(resolvedOpp);
     if (!oppData) return null;
 
-    const spreads   = opp.spreads.slice(0, 5);
-    const oppSpeeds = spreads.map(s => calcSpeed(oppData.baseStats.spe, s));
-
-    // Fallback if no spreads in chaos data
-    const minOppSpd = spreads.length ? Math.min(...oppSpeeds) : calcSpeed(oppData.baseStats.spe, { nature: 'Serious', evs: { spe:  0 } });
-    const maxOppSpd = spreads.length ? Math.max(...oppSpeeds) : calcSpeed(oppData.baseStats.spe, { nature: 'Jolly',   evs: { spe: 32 } });
+    const minOppSpd = calcSpeed(oppData.baseStats.spe, SPEED_SPREADS.min);
+    const maxOppSpd = calcSpeed(oppData.baseStats.spe, SPEED_SPREADS.max);
 
     const result = userSpeed > maxOppSpd ? 'Faster' : userSpeed < minOppSpd ? 'Slower' : 'Mixed';
     return { opponentName: resolvedOpp, usagePct: opp.usagePct, userSpeed, minOppSpd, maxOppSpd, result };
