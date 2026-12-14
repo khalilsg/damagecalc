@@ -171,6 +171,9 @@ if (!opts.usage && !(opts.month && opts.prefix)) die('Give --usage <id> (local d
   Moves   : ${movesStr}
   Format  : ${sourceLabel}
   Threats : ${threatsStr}
+  Spreads : ${opts.optimize ? 'each opponent\'s most-used spread (listed at the end)' : 'damage ranges cover each opponent\'s 5 most-used spreads'}${source?.kind === 'limitless' ? `
+            tournament lists have no stat points: spreads are borrowed by nature from
+            Smogon files of earlier regulations, or guessed (team-report --all lists each source)` : ''}
 `);
 
   // Build base user spec (item may be overridden in item loop below)

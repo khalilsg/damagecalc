@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import { Command } from 'commander';
 import { parseSets } from '../src/parser.js';
-import { buildMetaReport, parseWeightedSets } from '../src/metaReport.js';
+import { buildMetaReport, parseWeightedSets, spreadText } from '../src/metaReport.js';
 import { usageFiles, pickUsageId, loadUsage, newerTournamentData, describeSample } from './lib/usageData.js';
 
 const program = new Command();
@@ -99,6 +99,13 @@ function printText(r) {
     console.log(`  ${pad(row.name, 20)}${pad(sp.speed, 5)}${pad(`${sp.fasterThanUsagePct}%`, 13)}${pad(row.ohkos.length, 7)}${row.ohkoedBy.length}${by}`);
   });
   console.log(`  Faster than your whole team: ${list(S.speed.fasterThanAll.map(t => `${t.name} ${t.speed}`))}  (raw speed; Tailwind and Trick Room not simulated)`);
+  if (S.spreadSensitive.length) {
+    console.log(`\nOHKOs on some of the opponent's common spreads but not others (${S.spreadSensitive.length}): damage over its spreads, OHKO chance weighted by spread share`);
+    const ss = S.spreadSensitive;
+    for (const x of ss.slice(0, 10))
+      console.log(`  ${x.attacker} ${x.move} → ${x.defender} (${x.opponentUsagePct}%): ${x.minPct}–${x.maxPct}%, OHKO ${x.koChance}% (${x.koChanceMin}–${x.koChanceMax}% by spread)`);
+    if (ss.length > 10) console.log(`  …and ${ss.length - 10} more (--json)`);
+  }
 
   // ── Detail ──
   const detail = opts.all ? r.threats : r.threats.filter(t => t.status !== 'covered');
@@ -106,11 +113,16 @@ function printText(r) {
   for (const t of detail) {
     console.log(`  ${t.name}${t.source === 'extra' ? ' (extra)' : ''} — ${t.usagePct}% ${t.source === 'extra' ? 'assumed ' : ''}usage, ${t.status}${t.item ? `, ${t.item}` : ''}${t.ability ? `, ${t.ability}` : ''}, Spe ${t.speed}`);
     console.log(`    assumed moves: ${t.moves.map(m => `${m.move} ${m.pct}%`).join(', ')}`);
+    if (t.spreads.length && t.source !== 'extra') {
+      const cover = Math.round(t.spreads.reduce((a, x) => a + x.sharePct, 0));
+      console.log(`    spreads (judged on the first; damage also run on the rest, ${cover}% of its sets): ${t.spreads.map(x => `${spreadText(x)} ${x.sharePct}% [${x.sourceLabel}]`).join('; ')}`);
+    }
+    const across = x => x ? ` [all spreads ${x.minPct}–${x.maxPct}%${x.koChanceMax > 0 ? `, OHKO ${x.koChance}%` : ''}]` : '';
     const best = [...t.answers].sort((a, b) => b.medPct - a.medPct)[0];
-    if (best?.move) console.log(`    best hit on it: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%${best.ko ? ` (${best.ko} OHKO)` : ''}`);
+    if (best?.move) console.log(`    best hit on it: ${best.mon} ${best.move} ${best.minPct}–${best.maxPct}%${best.ko ? ` (${best.ko} OHKO)` : ''}${across(best.acrossSpreads?.out)}`);
     if (t.ohkos.length) console.log(`    it OHKOs: ${t.ohkos.map(o => `${o.name} (${o.ko}${o.ko === 'guaranteed' ? '' : ` ${o.chance}%`}${o.uncommonMove ? `, needs ${o.move}, on ${o.movePct}% of its sets` : ''})`).join(', ')}`);
     for (const a of t.answers.filter(a => a.quality !== 'none'))
-      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%${a.ko ? ` (${a.ko} OHKO)` : ''}, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${a.outspeeds ? ', faster' : ''}`);
+      console.log(`    ${a.quality}: ${a.mon} ${a.move} ${a.minPct}–${a.maxPct}%${a.ko ? ` (${a.ko} OHKO)` : ''}${across(a.acrossSpreads?.out)}, takes ${a.takesMove ?? '—'} ${a.takesMinPct}–${a.takesMaxPct}%${across(a.acrossSpreads?.taken)}${a.outspeeds ? (a.acrossSpreads && !a.acrossSpreads.outspeedsAll ? ', faster than its most-used spread only' : ', faster') : ''}`);
     if (t.betterWith?.length) console.log(`    with another Mega: ${t.betterWith.map(b => `${b.status} with ${b.mega}`).join(', ')}`);
   }
 
@@ -126,7 +138,7 @@ function printText(r) {
     const counts = Object.values(r.source.spreadSources ?? {});
     const total = counts.reduce((a, b) => a + b, 0) || 1;
     const guessed = Math.round(100 * (r.source.spreadSources?.guess ?? 0) / total);
-    console.log(`\nOpponent spreads are assumed: tournament team lists have no stat points. ${100 - guessed}% were borrowed from Smogon usage files, ${guessed}% guessed from the nature (mostly Pokémon the last regulation banned).`);
+    console.log(`\nOpponent spreads are assumed: tournament team lists have no stat points. For ${100 - guessed}% of Pokémon, spreads were borrowed by nature from Smogon usage files of earlier regulations; ${guessed}% were guessed from the nature (mostly Pokémon the last regulation banned). Smogon files keep only each Pokémon's 5 most-used spreads, so the shares are of those: on the ladder they often cover well under half of its sets. Each opponent's spreads and sources are listed above (--all for every opponent).`);
   }
   for (const n of r.notes ?? []) console.log(`\nNote: ${n}`);
   console.log(r.rolls === 'strict'

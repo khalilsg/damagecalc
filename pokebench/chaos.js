@@ -41,7 +41,9 @@ async function getAvailablePrefixes(month) {
  * Each entry:
  *   { name, usagePct, moves, spreads, items }
  *   moves/items: [{ name, pct }, ...]
- *   spreads:     [{ nature, evs, pct }, ...]
+ *   spreads:     [{ nature, evs, pct, source }, ...]  source: the usage file the
+ *                spread is from; for tournament data (no stat points), the Smogon
+ *                file it was borrowed from, or 'guess'
  *
  * @param {object}  chaosData  Raw JSON from Smogon
  * @param {number}  topN       How many top opponents to return
@@ -54,9 +56,7 @@ export function parseOpponents(chaosData, topN) {
       usagePct: info.usage ?? 0,
       moves:   sortDesc(info.Moves   ?? {}).map(([n, pct]) => ({ name: n, pct })),
       items:   sortDesc(info.Items   ?? {}).map(([n, pct]) => ({ name: n, pct })),
-      spreads: sortDesc(info.Spreads ?? {})
-                 .map(([key, pct]) => { const s = parseSpread(key); return s ? { ...s, pct } : null; })
-                 .filter(Boolean),
+      spreads: spreadsOf(info, chaosData.info?.metagame),
     }))
     .sort((a, b) => b.usagePct - a.usagePct)
     .slice(0, topN);
@@ -78,9 +78,7 @@ export function getSpecificOpponents(chaosData, resolvedNames) {
       process.stderr.write(`Warning: "${name}" not found in chaos data — no meta spreads or moves available.\n`);
       return { name, usagePct: 0, moves: [], items: [], spreads: [] };
     }
-    const spreads = sortDesc(entry.Spreads ?? {})
-      .map(([key, pct]) => { const s = parseSpread(key); return s ? { ...s, pct } : null; })
-      .filter(Boolean);
+    const spreads = spreadsOf(entry, chaosData.info?.metagame);
     return {
       name,
       usagePct: entry.usage ?? 0,
@@ -121,6 +119,16 @@ export function parseSpread(str) {
   } catch {
     return null;
   }
+}
+
+/** A usage entry's spreads, most-used first, each with the file it came from. */
+function spreadsOf(entry, fileId = null) {
+  return sortDesc(entry.Spreads ?? {})
+    .map(([key, pct]) => {
+      const s = parseSpread(key);
+      return s ? { ...s, pct, source: entry.SpreadSources ? (entry.SpreadSources[key] ?? 'unknown') : fileId } : null;
+    })
+    .filter(Boolean);
 }
 
 function sortDesc(obj) {

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeOptimize, koTier, defenseHit, KO_TIERS } from '../pokebench/optimize.js';
 import { makePokemon, runCalc } from '../pokebench/calc.js';
+import { parseOpponents } from '../pokebench/chaos.js';
 
 const opp = (name, moves, spread, item, entry) => ({
   name, usagePct: 0.3,
@@ -93,5 +94,26 @@ describe('computeOptimize — offense', () => {
   it('says whether each threshold fits in 66 points with the rest of the spread', () => {
     assert.equal(r.offense.otherPoints, 62);
     for (const t of r.offense.thresholds) for (const s of t.steps) assert.equal(s.fits, 62 + s.points <= 66);
+  });
+});
+
+describe('opponent spread sources', () => {
+  const file = { info: { metagame: 'limitlessvgc2026regmd' }, data: {
+    Grimmsnarl: { usage: 0.3, count: 10, Moves: { spiritbreak: 9 }, Items: { lightclay: 10 },
+      Spreads: { 'Careful:32/0/19/0/15/0': 6, 'Impish:32/0/32/0/2/0': 4 },
+      SpreadSources: { 'Careful:32/0/19/0/15/0': 'gen9championsvgc2026regmcbo3', 'Impish:32/0/32/0/2/0': 'guess' } },
+    Sylveon: { usage: 0.2, count: 10, Moves: { hypervoice: 9 }, Items: {}, Spreads: { 'Modest:32/0/2/32/0/0': 10 } },
+  } };
+  const opps = parseOpponents(file, 2);
+  it('tags each spread with the file it came from', () => {
+    assert.deepEqual(opps[0].spreads.map(x => x.source), ['gen9championsvgc2026regmcbo3', 'guess']);
+    // No SpreadSources: a Smogon file, so the spreads are its own.
+    assert.deepEqual(opps[1].spreads.map(x => x.source), ['limitlessvgc2026regmd']);
+  });
+  it('the optimizer says which spread it used, its share and its source', () => {
+    opps[0].entry = file.data.Grimmsnarl;
+    const out = computeOptimize({ ...incineroar }, [opps[0]]);
+    assert.deepEqual(out.opponents[0].spread, { nature: 'Careful', evs: { hp: 32, atk: 0, def: 19, spa: 0, spd: 15, spe: 0 },
+      source: 'gen9championsvgc2026regmcbo3', sharePct: 60 });
   });
 });

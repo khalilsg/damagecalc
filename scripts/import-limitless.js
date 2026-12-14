@@ -28,9 +28,11 @@
  * Every team is run through the legality checker (stat points aside, since
  * Limitless lists have none) and illegal teams are left out.
  *
- * Spreads. Limitless lists have no stat points. Each Pokémon gets the most-used
- * spread with its nature from the bundled Smogon files (newest first), or a
- * spread guessed from its nature; info.spreadSources counts which.
+ * Spreads. Limitless lists have no stat points. Each Pokémon's weight is split
+ * over every spread with its nature in the newest bundled Smogon file that has
+ * one (in that file's proportions), or goes to a spread guessed from its
+ * nature. Each entry's SpreadSources names the file every spread came from
+ * ('guess' for guessed ones); info.spreadSources counts Pokémon by source.
  *
  * Privacy. Player names, usernames and countries are never written; only
  * placings and win-loss records are used, for --weight and --top-cut.
@@ -53,7 +55,7 @@ import { KNOWN_FORMATS } from '../src/leadSelector/chaos.js';
 import { loadRules } from '../cli/lib/psData.js';
 import {
   toId, nameMentionsReg, nameMentionsOtherReg, usesUnbanned, nameFixer, teamToSets,
-  borrowSpread, aggregateTeams, teamWeight, commonSetPaste,
+  borrowSpreads, aggregateTeams, teamWeight, commonSetPaste,
 } from '../src/limitless.js';
 
 const ROOT      = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -285,7 +287,7 @@ if (teams.length === 0) fail('No legal team lists found. Try an earlier --since 
 
 const agg = aggregateTeams(teams, {
   key: speciesKey,
-  spread: (key, nature) => borrowSpread(key, nature, spreadSources, offenseOf(key)),
+  spread: (key, nature) => borrowSpreads(key, nature, spreadSources, offenseOf(key)),
 });
 
 const metagame = `limitlessvgc${year}reg${regId}`;
@@ -308,7 +310,7 @@ const out = {
     illegalReasons,
     generated: new Date().toISOString(),
     events: used,
-    note: 'Limitless team lists have no stat points: spreads come from Smogon usage files or are guessed from the nature (see spreadSources).',
+    note: 'Limitless team lists have no stat points: spreads come from Smogon usage files of earlier regulations, matched by nature, or are guessed from the nature (each entry\'s SpreadSources says which).',
   },
   data: agg.data,
 };

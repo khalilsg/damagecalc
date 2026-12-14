@@ -189,19 +189,27 @@ export function guessSpread(nature, offense = 'atk') {
 }
 
 /**
- * Pick a spread for a species and nature from usage files, newest first:
- * its most-used spread with that nature. Falls back to guessSpread.
+ * Pick spreads for a species and nature from usage files, newest first: every
+ * spread with that nature in the first file that has one, weighted by how
+ * often that file sees each. Falls back to guessSpread.
  * @param {object[]} sources  [{ id, data }] trimmed chaos files, newest first
- * @returns {{ spread: string, source: string }}
+ * @returns {{ spreads: { spread: string, share: number }[], source: string }}
+ *   source is the file the spreads came from, or 'guess'
  */
-export function borrowSpread(species, nature, sources, offense) {
+export function borrowSpreads(species, nature, sources, offense) {
   for (const { id, data } of sources) {
-    const spreads = data[species]?.Spreads;
-    if (!spreads) continue;
-    const hit = Object.keys(spreads).find(k => k.startsWith(`${nature}:`));
-    if (hit) return { spread: hit, source: id };
+    const hits = Object.entries(data[species]?.Spreads ?? {}).filter(([k]) => k.startsWith(`${nature}:`));
+    if (!hits.length) continue;
+    const total = hits.reduce((a, [, n]) => a + n, 0);
+    return { spreads: hits.map(([spread, n]) => ({ spread, share: total ? n / total : 1 / hits.length })), source: id };
   }
-  return { spread: guessSpread(nature, offense), source: 'guess' };
+  return { spreads: [{ spread: guessSpread(nature, offense), share: 1 }], source: 'guess' };
+}
+
+/** The single most-used spread from borrowSpreads: { spread, source }. */
+export function borrowSpread(species, nature, sources, offense) {
+  const { spreads, source } = borrowSpreads(species, nature, sources, offense);
+  return { spread: spreads.reduce((a, b) => (b.share > a.share ? b : a)).spread, source };
 }
 
 // ── Aggregation ───────────────────────────────────────────────────────────────
@@ -224,7 +232,8 @@ export function teamWeight(standing, mode = 'equal') {
  * @param {{ sets: object[], weight: number }[]} teams
  * @param {object} helpers
  *   key(set) → species key            (e.g. Mega forme for a stone holder)
- *   spread(key, nature) → { spread, source }
+ *   spread(key, nature) → { spreads: [{ spread, share }], source }  (see borrowSpreads)
+ *                         or { spread, source } for a single spread
  * @param {number} [teammatesTop=10]
  * @returns {{ data: object, teams: number, weight: number, spreadSources: object }}
  */
@@ -238,14 +247,18 @@ export function aggregateTeams(teams, { key, spread }, teammatesTop = 10) {
     const keys = sets.map(key);
     sets.forEach((set, i) => {
       const k = keys[i];
-      const e = data[k] ??= { count: 0, Moves: {}, Items: {}, Abilities: {}, Natures: {}, Spreads: {}, Teammates: {} };
+      const e = data[k] ??= { count: 0, Moves: {}, Items: {}, Abilities: {}, Natures: {}, Spreads: {}, SpreadSources: {}, Teammates: {} };
       e.count += weight;
       for (const m of new Set(set.moves.map(toId))) bump(e.Moves, m, weight);
       bump(e.Items, toId(set.item), weight);
       bump(e.Abilities, toId(set.ability), weight);
       bump(e.Natures, set.nature, weight);
-      const { spread: sp, source } = spread(k, set.nature);
-      bump(e.Spreads, sp, weight);
+      const got = spread(k, set.nature);
+      const { source } = got;
+      for (const { spread: sp, share } of got.spreads ?? [{ spread: got.spread, share: 1 }]) {
+        bump(e.Spreads, sp, weight * share);
+        e.SpreadSources[sp] ??= source;
+      }
       spreadSources[source] = (spreadSources[source] ?? 0) + 1;
       keys.forEach((other, j) => { if (j !== i && other !== k) bump(e.Teammates, other, weight); });
     });
@@ -258,7 +271,7 @@ export function aggregateTeams(teams, { key, spread }, teammatesTop = 10) {
     e.Teammates = Object.fromEntries(Object.entries(sortDesc(e.Teammates)).slice(0, teammatesTop).map(([k, v]) => [k, round(v)]));
   }
   const ordered = Object.fromEntries(Object.entries(data).sort((a, b) => b[1].usage - a[1].usage)
-    .map(([k, e]) => [k, { usage: e.usage, count: e.count, Moves: e.Moves, Spreads: e.Spreads, Items: e.Items, Abilities: e.Abilities, Natures: e.Natures, Teammates: e.Teammates }]));
+    .map(([k, e]) => [k, { usage: e.usage, count: e.count, Moves: e.Moves, Spreads: e.Spreads, SpreadSources: e.SpreadSources, Items: e.Items, Abilities: e.Abilities, Natures: e.Natures, Teammates: e.Teammates }]));
   return { data: ordered, teams: teams.filter(t => t.weight > 0).length, weight: round(total), spreadSources };
 }
 

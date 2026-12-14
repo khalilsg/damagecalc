@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { Generations } from '@smogon/calc';
 import { buildMetaReport } from '../src/metaReport.js';
-import { aggregateTeams, borrowSpread } from '../src/limitless.js';
+import { aggregateTeams, borrowSpread, borrowSpreads } from '../src/limitless.js';
 import { megaFormeFor } from '../src/calcEngine.js';
 import { KNOWN_FORMATS, parseSpread } from '../src/leadSelector/chaos.js';
 import { spearman, partialSpearman, clusterBootstrap, rng } from '../src/stats.js';
@@ -78,7 +78,8 @@ const toSet = m => {
 // ── The field: training teams only ────────────────────────────────────────────
 const field = aggregateTeams(
   train.map(t => ({ weight: 1, sets: t.team.map(m => ({ ...m, name: m.name })) })),
-  { key: keyOf, spread: spreadFor },
+  // The field's spread mix, as import-limitless builds it; each team's own Pokémon get one spread (above).
+  { key: keyOf, spread: (key, nature) => borrowSpreads(key, nature, sources, offenseOf(key)) },
 );
 const chaos = { info: { metagame: `${file.info.metagame} (training events)` }, data: field.data };
 const top = Number(opts.top);

@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMetaReport, answerQuality, threatStatus, koLabel, likelyMoves, setCount, parseWeightedSets, usualAbility, megaAbility } from '../src/metaReport.js';
+import { buildMetaReport, answerQuality, threatStatus, koLabel, likelyMoves, setCount, parseWeightedSets, usualAbility, megaAbility, spreadList, spreadSourceLabel, spreadText, prepareMeta, prepareSet, answerRow } from '../src/metaReport.js';
 import { parseSets } from '../src/parser.js';
 import { Generations, Pokemon, Move, Field, calculate } from '@smogon/calc';
 
@@ -373,5 +373,100 @@ describe('facts first', () => {
     assert.equal(Object.keys(r).at(-1), 'roughScore');
     assert.equal(r.teamScore, undefined);
     assert.match(r.roughScore.note, /tiebreaker.*weakly/);
+  });
+});
+
+describe('opponent spreads', () => {
+  // A Grimmsnarl seen with a SpD-heavy and a Def-heavy spread, borrowed from a
+  // Smogon file (tournament data) or guessed.
+  const grimm = {
+    usage: 0.3, count: 10, Moves: { spiritbreak: 9, thunderwave: 8 }, Items: { lightclay: 10 }, Abilities: { prankster: 10 },
+    Spreads: { 'Careful:32/0/19/0/15/0': 5, 'Impish:32/0/32/0/2/0': 4, 'Adamant:0/32/0/0/0/32': 0.4 },
+    SpreadSources: { 'Careful:32/0/19/0/15/0': 'gen9championsvgc2026regmcbo3', 'Impish:32/0/32/0/2/0': 'guess', 'Adamant:0/32/0/0/0/32': 'guess' },
+  };
+  const file = { info: { metagame: 'limitlessvgc2026regmd' }, data: { Grimmsnarl: grimm } };
+  const [eleki] = parseSets(`Regieleki
+Ability: Transistor
+EVs: 32 SpA / 32 Spe
+Modest Nature
+- Thunderbolt`);
+
+  it('lists spreads with their share of sets and where each came from', () => {
+    const list = spreadList(grimm, 'ignored');
+    assert.deepEqual(list.map(x => [x.spread, x.share, x.source]), [
+      ['Careful:32/0/19/0/15/0', 0.5, 'gen9championsvgc2026regmcbo3'],
+      ['Impish:32/0/32/0/2/0', 0.4, 'guess'],
+      ['Adamant:0/32/0/0/0/32', 0.04, 'guess'],
+    ]);
+    // A Smogon file: every spread is the file's own.
+    assert.equal(spreadList({ count: 5, Spreads: { 'Timid:0/0/0/32/0/32': 5 } }, 'smogonfile')[0].source, 'smogonfile');
+    assert.equal(spreadSourceLabel('gen9championsvgc2026regmcbo3'), 'VGC 2026 Reg MC Bo3');
+    assert.equal(spreadSourceLabel('guess'), 'guessed from its nature');
+    assert.equal(spreadText({ nature: 'Careful', evs: { hp: 32, def: 19, spd: 15 } }), 'Careful 32 HP / 19 Def / 15 SpD');
+  });
+
+  it('tests the common spreads only (at least 5% of sets), most-used first', () => {
+    const { opponents } = prepareMeta(file, { top: 1 });
+    assert.deepEqual(opponents[0].spreads.map(v => v.nature), ['Careful', 'Impish']);
+  });
+
+  it('gives the damage range and a share-weighted KO chance over the spreads', () => {
+    const { opponents } = prepareMeta(file, { top: 1 });
+    const [row] = answerRow(prepareSet(eleki), opponents);
+    const x = row.acrossSpreads;
+    assert.equal(x.spreads, 2);
+    assert.equal(x.coversPct, 90);
+    // The answer itself is still judged on the most-used (Careful) spread…
+    assert.ok(row.minPct >= x.out.minPct && row.maxPct <= x.out.maxPct);
+    // …and the Impish spread, with 2 SpD points, takes more.
+    assert.ok(x.out.maxPct > row.maxPct);
+    assert.ok(x.out.koChanceMin <= x.out.koChance && x.out.koChance <= x.out.koChanceMax);
+    // Skipped on request (the candidates search only needs the verdicts).
+    assert.equal(answerRow(prepareSet(eleki), opponents, 'likely', { spreads: false })[0].acrossSpreads, null);
+  });
+
+  it('weights the KO chance by each spread\'s share', () => {
+    // Specs Thunderbolt: no OHKO on Careful (50% of sets), 1 roll in 16 on Impish (40%).
+    const specs = parseSets(`Regieleki @ Choice Specs
+Ability: Transistor
+EVs: 32 SpA / 32 Spe
+Modest Nature
+- Thunderbolt`)[0];
+    const { opponents } = prepareMeta(file, { top: 1 });
+    const [row] = answerRow(prepareSet(specs), opponents);
+    assert.equal(row.koChance, 0);
+    assert.deepEqual(row.acrossSpreads.out, { minPct: 67.3, maxPct: 100, koChance: 2.8, koChanceMin: 0, koChanceMax: 6.3 });
+    // 6% on one spread is never an OHKO "at least half the time", so the verdict doesn't depend on the spread.
+    assert.deepEqual(row.acrossSpreads.spreadSensitive, { out: false, taken: false });
+  });
+
+  it('reports spreads and their sources on each threat, and verdicts that change with the spread', () => {
+    const strong = parseSets(`Regieleki @ Choice Specs
+Ability: Transistor
+EVs: 32 SpA / 32 Spe
+Modest Nature
+- Thunderbolt`);
+    const r = buildMetaReport(strong, file, { top: 1 });
+    const t = r.threats[0];
+    assert.deepEqual(t.spreads.map(x => [x.nature, x.sharePct, x.sourceLabel]),
+      [['Careful', 50, 'VGC 2026 Reg MC Bo3'], ['Impish', 40, 'guessed from its nature']]);
+    assert.deepEqual(r.summary.spreadSensitive, []);
+    // Half its sets with no bulk at all: an OHKO on those, not on the rest.
+    const frail = { ...grimm, Spreads: { 'Careful:32/0/19/0/15/0': 5, 'Adamant:0/32/0/0/0/32': 5 }, SpreadSources: undefined };
+    const r2 = buildMetaReport(strong, { info: { metagame: 'smogonfile' }, data: { Grimmsnarl: frail } }, { top: 1 });
+    const [x] = r2.summary.spreadSensitive;
+    assert.deepEqual([x.attacker, x.defender, x.opponentUsagePct, x.koChanceMin, x.koChanceMax], ['Regieleki', 'Grimmsnarl', 30, 0, 100]);
+    assert.equal(x.koChance, 50);
+    assert.deepEqual(r2.threats[0].spreads.map(v => v.sourceLabel), ['smogonfile', 'smogonfile']);
+  });
+
+  it('extras carry their own spread, labeled as such', () => {
+    const [set] = parseSets(`Grimmsnarl @ Light Clay
+EVs: 32 HP / 32 SpD
+Careful Nature
+- Spirit Break`);
+    const r = buildMetaReport(team, chaos, { top: 0, extra: [{ set, usage: 0.1 }] });
+    assert.deepEqual(r.threats[0].spreads.map(x => x.source), ['extra']);
+    assert.equal(r.threats[0].answers[0].acrossSpreads, null);
   });
 });

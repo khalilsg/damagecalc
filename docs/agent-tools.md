@@ -118,7 +118,7 @@ marked `"source": "extra"` in the JSON. Their weights count toward the team
 score like any other usage, so an inflated guess moves the score; say so when
 quoting one.
 
-**Who the opponents are.** Each of the top N is its most-used spread and item,
+**Who the opponents are.** Each of the top N is judged on its most-used spread and item,
 with its most-used ability (a Mega always has its Mega ability; with no
 ability data, the calc's default, which for Pelipper is Keen Eye, not Drizzle). It carries only the moves seen on at least
 25% of its sets (`MOVE_SHARE_MIN`), listed with their shares under `moves`.
@@ -128,6 +128,23 @@ since most opponents you meet won't have it.
 Files written before `update-chaos` started storing each species' set count
 only allow an estimate of that count, which makes shares read a little high.
 An opponent the damage calc can't build is listed under `skipped`, not dropped.
+
+**Spreads.** Answers are judged on each opponent's most-used spread, but
+damage is also run both ways against its other common spreads: up to 5
+(`SPREADS_MAX`), each on at least 5% of its sets (`SPREAD_SHARE_MIN`).
+`acrossSpreads` on each answer gives the lowest and highest roll over them,
+a KO chance weighted by each spread's share (with the lowest and highest per
+spread), and whether you outspeed all of them. When a hit is an OHKO (at
+least half the rolls) on some of the spreads and not on others, the matchup
+is listed under
+`summary.spreadSensitive` ("OHKOs that depend on the opponent's spread" in
+the text): read those as uncertain rather than settled. Each threat lists the
+spreads tested, with their share of its sets and where each came from:
+`source` is the usage file's id for Smogon data; for tournament data it is
+the Smogon file it was borrowed from (by nature; see `import-limitless`) or
+`guess`, and `sourceLabel` spells it out ("VGC 2026 Reg MC Bo3", "guessed from
+its nature"). The text output lists them for each opponent it details
+(`--all` for every one).
 
 **Rolls and KO labels.** Every hit is reported as min, median and max % of
 the target's HP, plus the share of its 16 damage rolls that KO (multi-hit
@@ -189,6 +206,7 @@ output says so next to it.
     thin: [{ name, usagePct, answeredBy: string[] }],
     bigThreats: [{ name, usagePct, ohkos: [...] }],          // OHKO 2+ of yours, guaranteed or likely
     ohkoTable: [{ name, ohkos: string[], ohkoedBy: string[] }],  // guaranteed or likely
+    spreadSensitive: [{ attacker, defender, opponentUsagePct, move, minPct, maxPct, koChance, koChanceMin, koChanceMax }],  // most-used opponents first
     speed: { yours: [{ name, speed, fasterThanUsagePct }], fasterThanAll: [{ name, speed, usagePct }] } },
   usageShare: { covered, thin, unanswered },      // % of top-N usage
   megas: string[], megaRule, playsMega,              // playsMega: null with fewer than 2 Megas
@@ -198,10 +216,16 @@ output says so next to it.
   problems: [{ name, usagePct, status, ohkos: [{ name, ko, chance }] }],
   notableMoves: { "Tailwind": string[], "Trick Room": string[], "Fake Out": string[], … },
   threats: [{ name, source, usagePct, item, ability, spread, speed, status, ohkos,   // source: "usage" | "extra"
+              spreads: [{ nature, evs, sharePct, source, sourceLabel, speed }],  // tested; the first is judged on
               moves: [{ move, pct }],             // the moves it is assumed to carry
               answers: [{ mon, move, minPct, medPct, maxPct, ko, koChance,
                           takesMove, takesMovePct, takesMinPct, takesMedPct, takesMaxPct,
-                          takesKo, takesKoChance, outspeeds, quality }] }],
+                          takesKo, takesKoChance, outspeeds, quality,
+                          acrossSpreads: null | { spreads, coversPct,
+                            out: { minPct, maxPct, koChance, koChanceMin, koChanceMax },   // your hit, over its spreads
+                            taken: { … },                                                // its hit on you
+                            outspeedsAll, outspeedsNone,
+                            spreadSensitive: { out, taken } } }] }],      // OHKO (≥ half the rolls) on some spreads, not others
   roughScore: { teamScore, note } }
 // ko / takesKo: "guaranteed" | "likely" | "possible" | null; koChance: % of rolls that KO
 // ohkos / ohkoedBy: [{ name, ko, chance, move, movePct, uncommonMove }], most certain first
@@ -213,7 +237,8 @@ A base species holding its own Mega Stone is calculated as the Mega, as in
 
 **Limits — what the numbers don't see**
 
-- Each opponent is its single most-used spread and item, with its most-used ability, carrying only its common moves (see above)
+- Each opponent is judged on its most-used spread and item, with its most-used ability, carrying only its common moves (see above); its other common spreads only feed `acrossSpreads` and `spreadSensitive`
+- Opponent spreads are assumed. Smogon files keep only each Pokémon's top 5 spreads; tournament lists have none, so theirs are borrowed from earlier regulations or guessed (each spread's `source` says which)
 - Best single move at full HP: no Protect, redirection, Intimidate, Helping Hand, screens, or stat stages
 - IVs are taken from the paste as written; run `legality` first, since anything but 31 is illegal
 - Weather counts only when the attacker's own ability sets it; terrain is not applied
@@ -350,7 +375,8 @@ those not survived even at 32 HP / 32 with the boosting nature.
 
 ```
 { source, nature, evs, mon, item, ability, moves, notes: string[],
-  opponents: [{ name, usagePct, item, ability, spread }],
+  opponents: [{ name, usagePct, item, ability,
+               spread: { nature, evs, source, sharePct } }],   // the spread thresholds use
   offense: { stat, natures, otherPoints,
              thresholds: [{ opponent, move, nature, stat,
                             steps: [{ points, tier, minPct, maxPct, fits }],
@@ -361,7 +387,9 @@ those not survived even at 32 HP / 32 with the boosting nature.
              cannotSurvive: [{ opponent, move, movePct, defStat, minPct, maxPct }] } }
 ```
 
-Limits: one opponent spread and item each (its most-used); full HP, no
+Limits: one opponent spread and item each (its most-used; the text lists
+each with its share and source, and the standard check without `--optimize`
+covers each opponent's top 5 spreads); full HP, no
 Intimidate, screens, terrain or stat stages; weather only from the attacker's
 own ability. The defense search leaves your other stats at 0, so check the
 whole spread with `team-report` afterwards. The text output uses the same
@@ -397,18 +425,18 @@ teams with records, without testing on data the choices were made on:
   about matchups: how popular the team's Pokémon are. The score is also
   given with popularity's effect removed.
 
-**Result (2026-12-13).** Training: 1,986 teams from 53 events (Dec 2–8).
+**Result (2026-12-13, rerun after the field got every same-nature spread).** Training: 1,986 teams from 53 events (Dec 2–8).
 Test: 1,178 teams from 28 events (Dec 9–12), 6.5 games each on average.
 
 | Test events | Spearman with win rate | 95% CI | Win rate, bottom vs top quartile |
 |---|---|---|---|
-| Rough score | +0.12 | 0.07 to 0.19 | 46.1% vs 52.3% |
-| Unanswered usage | −0.10 | −0.15 to −0.05 | 52.2% vs 46.6% |
+| Rough score | +0.12 | 0.06 to 0.19 | 46.0% vs 51.8% |
+| Unanswered usage | −0.08 | −0.13 to −0.03 | 50.5% vs 47.9% |
 | Big threats | −0.09 | −0.14 to −0.05 | 52.3% vs 45.7% |
 | Popularity of its Pokémon (baseline) | −0.04 | −0.09 to +0.01 | 49.3% vs 48.3% |
 
 With popularity removed, the score's correlation is 0.13. On training
-teams the strict roll rule correlated 0.109 and the likely rule 0.094, a
+teams the strict roll rule correlated 0.116 and the likely rule 0.094, a
 difference well inside the noise; the procedure picked strict for the test.
 
 Reading: there is a relationship and it isn't popularity, but it is weak.
@@ -457,16 +485,26 @@ Floettite → Floette-Eternal). Every team then goes through the `legality`
 checker (stat points aside), and illegal teams, including lists typed in
 another language, are left out; `info.illegalReasons` counts why.
 
-**Spreads are assumed.** Limitless lists have no stat points. Each Pokémon
-gets the most-used spread with its nature from the bundled Smogon VGC files
-(newest first) or, failing that, one guessed from its nature (32 in the raised
-stat and the attacking stat, or HP and a defense for bulky and slow natures).
-`info.spreadSources` counts both; Pokémon the previous regulation banned are
-the ones that get guessed spreads, and `team-report` says so in its output.
+**Spreads are assumed.** Limitless lists have no stat points. Each Pokémon's
+weight is split over every spread with its nature in the newest bundled
+Smogon VGC file that has one, in that file's proportions (a Careful
+Grimmsnarl counts toward both of the Careful spreads Reg M-C Bo3 players
+use). Failing that, it goes to a spread guessed from its nature (32 in the
+raised stat and the attacking stat, or HP and a defense for bulky and slow
+natures). Each species' `SpreadSources` names the file every spread came
+from, or `guess`; `info.spreadSources` counts Pokémon by source. Pokémon the
+previous regulation banned are the ones that get guessed spreads. These are
+spreads from an earlier regulation's ladder, not what tournament players ran,
+and only the 5 most-used spreads each Smogon file keeps: the shares are of
+those 5, while on the ladder they often cover well under half of a
+Pokémon's sets (Charizard-Mega-Y's top two are 9% each). So read a high
+share as "most common of the known spreads", not as certainty;
+`team-report` lists them with their sources and the range of damage over
+them.
 
 **Fields.** Per species: `usage` (share of teams), `count`, and counts for
 `Moves`, `Items`, `Abilities` (ids, as in the Smogon files), `Natures`,
-`Spreads`, and the top 10 `Teammates`. With `--weight record` each team counts
+`Spreads` (with `SpreadSources`), and the top 10 `Teammates`. With `--weight record` each team counts
 by its win rate instead of 1.
 
 **Team records.** The script also writes `data/limitless/teams/<id>.json`:

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 import {
   nameMentionsReg, nameMentionsOtherReg, regsMentioned, usesUnbanned, nameFixer, teamToSets, guessSpread,
-  borrowSpread, aggregateTeams, teamWeight, commonSetPaste, spreadKey,
+  borrowSpread, borrowSpreads, aggregateTeams, teamWeight, commonSetPaste, spreadKey,
 } from '../src/limitless.js';
 import { buildMetaReport, parseWeightedSets } from '../src/metaReport.js';
 import { parseSets } from '../src/parser.js';
@@ -130,8 +130,34 @@ describe('spreads', () => {
     assert.deepEqual(borrowSpread('Heatran', 'Calm', sources), { spread: 'Calm:32/0/2/0/32/0', source: 'new' });
     assert.deepEqual(borrowSpread('Regidrago', 'Timid', sources), { spread: 'Timid:2/0/0/32/0/32', source: 'guess' });
   });
+  it('borrows every same-nature spread, in the source file\'s proportions', () => {
+    const sources = [{ id: 'mc', data: { Grimmsnarl: { Spreads: {
+      'Careful:32/0/19/0/15/0': 6, 'Sassy:29/0/22/0/15/0': 5, 'Careful:32/2/0/0/32/0': 2 } } } }];
+    const got = borrowSpreads('Grimmsnarl', 'Careful', sources);
+    assert.equal(got.source, 'mc');
+    assert.deepEqual(got.spreads, [{ spread: 'Careful:32/0/19/0/15/0', share: 0.75 }, { spread: 'Careful:32/2/0/0/32/0', share: 0.25 }]);
+    assert.deepEqual(borrowSpreads('Grimmsnarl', 'Impish', sources), { spreads: [{ spread: 'Impish:32/0/32/0/2/0', share: 1 }], source: 'guess' });
+    assert.deepEqual(borrowSpread('Grimmsnarl', 'Careful', sources), { spread: 'Careful:32/0/19/0/15/0', source: 'mc' });
+  });
   it('writes the chaos spread key', () => {
     assert.equal(spreadKey('Jolly', { atk: 32, spe: 32, hp: 2 }), 'Jolly:2/32/0/0/0/32');
+  });
+});
+
+describe('aggregateTeams with borrowed spread mixes', () => {
+  const mon = nature => ({ name: 'Grimmsnarl', item: 'Light Clay', moves: ['Spirit Break'], nature, ability: 'Prankster' });
+  const spread = (k, nature) => nature === 'Careful'
+    ? { spreads: [{ spread: 'Careful:32/0/19/0/15/0', share: 0.75 }, { spread: 'Careful:32/2/0/0/32/0', share: 0.25 }], source: 'mc' }
+    : { spreads: [{ spread: guessSpread(nature), share: 1 }], source: 'guess' };
+  const { data, spreadSources } = aggregateTeams([
+    { weight: 1, sets: [mon('Careful')] }, { weight: 1, sets: [mon('Careful')] }, { weight: 1, sets: [mon('Impish')] },
+  ], { key: s => s.name, spread });
+  it('splits each Pokémon\'s weight over the spreads', () => {
+    assert.deepEqual(data.Grimmsnarl.Spreads, { 'Careful:32/0/19/0/15/0': 1.5, 'Impish:32/0/32/0/2/0': 1, 'Careful:32/2/0/0/32/0': 0.5 });
+  });
+  it('names the source of every spread, and counts Pokémon by source', () => {
+    assert.deepEqual(data.Grimmsnarl.SpreadSources, { 'Careful:32/0/19/0/15/0': 'mc', 'Careful:32/2/0/0/32/0': 'mc', 'Impish:32/0/32/0/2/0': 'guess' });
+    assert.deepEqual(spreadSources, { mc: 2, guess: 1 });
   });
 });
 

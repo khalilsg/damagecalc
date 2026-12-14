@@ -17,7 +17,7 @@
 import { Generations, Move } from '@smogon/calc';
 import { makePokemon, runCalc, isMoveUsable, resolveSpecies, getSpeciesData } from './calc.js';
 import { renderOptimizeSection } from './render.js';
-import { usualAbility, megaAbility, weatherFor, setCount } from '../src/metaReport.js';
+import { usualAbility, megaAbility, weatherFor, setCount, spreadText, spreadSourceLabel } from '../src/metaReport.js';
 import { isMega } from '../src/leadSelector/score.js';
 
 const gen = Generations.get(9);
@@ -84,7 +84,10 @@ function opponentProfile(opp) {
   const ability = isMega(name) ? megaAbility(name) : usualAbility(name, opp.entry ?? {});
   const spread = opp.spreads[0] ?? { nature: 'Serious', evs: {} };
   const item = opp.items.map(i => i.name).filter(Boolean)[0];
-  return { name, ability, spread: { nature: spread.nature, evs: spread.evs }, item, usagePct: round1((opp.usagePct ?? 0) * 100) };
+  // Thresholds use the most-used spread only; say where it came from.
+  const total = opp.entry?.count || opp.spreads.reduce((a, x) => a + (x.pct ?? 0), 0);
+  return { name, ability, spread: { nature: spread.nature, evs: spread.evs, source: spread.source ?? null,
+    sharePct: opp.spreads[0] && total ? round1(100 * spread.pct / total) : null }, item, usagePct: round1((opp.usagePct ?? 0) * 100) };
 }
 
 /**
@@ -224,4 +227,6 @@ export async function runOptimize(userSpec, opponents) {
     console.log(`  Not survivable at 32 HP / 32 Def or SpD: ${r.defense.cannotSurvive.map(c => `${c.opponent} ${c.move} (${c.minPct}–${c.maxPct}%)`).join(', ')}\n`);
   if (r.defense.alreadySurvives.length)
     console.log(`  Survived with no investment: ${r.defense.alreadySurvives.map(c => `${c.opponent} ${c.move}`).join(', ')}\n`);
+  console.log('  Thresholds use each opponent\'s most-used spread only (the standard check covers its top 5):');
+  console.log(`  ${r.opponents.map(o => `${o.name} ${spreadText(o.spread)}${o.spread.sharePct != null ? ` ${o.spread.sharePct}%` : ''} [${spreadSourceLabel(o.spread.source)}]`).join('; ')}\n`);
 }
