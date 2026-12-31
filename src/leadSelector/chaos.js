@@ -1,14 +1,19 @@
 /**
  * src/leadSelector/chaos.js
  *
- * Load and parse bundled Smogon chaos data for the lead selector.
+ * Load and parse the bundled usage data the site's pages share.
  *
  * Files live in public/data/chaos/ and are served from the same origin
- * (GitHub Pages), so no CORS issue. Update them monthly by running:
- *   npm run update-chaos -- --month YYYY-MM
+ * (GitHub Pages), so no CORS issue. Two kinds, same shape (src/usageTrim.js):
+ *   Smogon ladder usage, monthly:   npm run update-chaos -- --month YYYY-MM
+ *   tournament team lists (source 'limitless'), for a regulation Smogon
+ *   hasn't published yet:           npm run import-limitless -- --site
+ *
+ * The first entry of KNOWN_FORMATS is every page's default.
  */
 
 export const KNOWN_FORMATS = [
+  { label: 'VGC 2026 Reg MD (tournaments)', prefix: 'limitlessvgc2026regmd', source: 'limitless' },
   { label: 'VGC 2026 Reg MC Bo3', prefix: 'gen9championsvgc2026regmcbo3' },
   { label: 'VGC 2026 Reg MC',     prefix: 'gen9championsvgc2026regmc'    },
   { label: 'VGC 2026 Reg MB Bo3', prefix: 'gen9championsvgc2026regmbbo3' },
@@ -17,6 +22,9 @@ export const KNOWN_FORMATS = [
   { label: 'VGC 2026 Reg MA',     prefix: 'gen9championsvgc2026regma'    },
   { label: 'BSS Reg MA',          prefix: 'gen9championsbssregma'        },
 ];
+
+/** The Smogon files only: where tournament imports borrow their spreads from. */
+export const SMOGON_FORMATS = KNOWN_FORMATS.filter(f => f.source !== 'limitless');
 
 // In-memory cache so we only fetch each file once per session.
 const _cache = new Map();
@@ -28,7 +36,8 @@ const _cache = new Map();
  */
 export async function loadChaosData(prefix) {
   if (_cache.has(prefix)) return _cache.get(prefix);
-  const res = await fetch(`${import.meta.env.BASE_URL}data/chaos/${prefix}.json`);
+  const base = import.meta.env?.BASE_URL ?? '/';   // undefined outside Vite (node tests)
+  const res = await fetch(`${base}data/chaos/${prefix}.json`);
   if (!res.ok) throw new Error(`Chaos data not found for prefix "${prefix}"`);
   const data = await res.json();
   _cache.set(prefix, data);

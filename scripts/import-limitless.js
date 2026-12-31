@@ -17,6 +17,11 @@
  *
  *   npm run team-report -- team.txt --format limitlessvgc2026regmd
  *
+ * With --site it also writes public/data/chaos/<same>.json, trimmed like the
+ * Smogon files (src/usageTrim.js), which the site serves as the
+ * "VGC 2026 Reg MD (tournaments)" format. Only a default import can: every
+ * event, every team weighted equally, the default output.
+ *
  * Which events count. Limitless has no tag for a new regulation at first:
  * M-D events are tagged CUSTOM, M-C, or nothing. An event is used when it is
  * on or after --since, has team lists and at least --min-players players, and
@@ -51,7 +56,8 @@ import { Command } from 'commander';
 import { Generations } from '@smogon/calc';
 import { checkTeam } from '../src/legality.js';
 import { resolveSpeciesExact, megaFormeFor } from '../src/calcEngine.js';
-import { KNOWN_FORMATS } from '../src/leadSelector/chaos.js';
+import { SMOGON_FORMATS } from '../src/leadSelector/chaos.js';
+import { trimEntry } from '../src/usageTrim.js';
 import { loadRules } from '../cli/lib/psData.js';
 import {
   toId, nameMentionsReg, nameMentionsOtherReg, usesUnbanned, nameFixer, teamToSets,
@@ -87,6 +93,7 @@ program
   .option('--out <file>', 'output file (default data/limitless/limitlessvgc2026<reg>.json)')
   .option('--sets-out <file>', 'also write the most common set of each top Pokémon as an --extra file')
   .option('--sets-top <n>', 'how many Pokémon --sets-out writes', '20')
+  .option('--site', 'also write the trimmed copy the site serves (public/data/chaos/)')
   .option('--refresh', 'ignore the response cache')
   .parse(process.argv);
 const opts = program.opts();
@@ -98,6 +105,10 @@ const since = new Date(`${opts.since}T00:00:00Z`);
 const until = opts.until ? new Date(`${opts.until}T23:59:59Z`) : new Date();
 const minPlayers = Number(opts.minPlayers);
 const topCut = opts.topCut ? Number(opts.topCut) : null;
+if (opts.site && (topCut || opts.weight !== 'equal' || opts.namedOnly || opts.out || opts.until)) {
+  console.error('--site only goes with a default import (no --top-cut, --weight record, --named-only, --out or --until): the site\'s file should describe every team.');
+  process.exit(1);
+}
 if (!['equal', 'record'].includes(opts.weight)) fail(`--weight must be "equal" or "record".`);
 if (Number.isNaN(since.getTime())) fail(`--since must be a date like 2026-12-02.`);
 
@@ -196,7 +207,7 @@ const names = {
 };
 const baseOf = name => gen.species.get(toId(name))?.baseSpecies ?? name;
 
-const spreadSources = KNOWN_FORMATS
+const spreadSources = SMOGON_FORMATS
   .map(f => f.prefix)
   .filter(p => p.includes('vgc'))          // doubles spreads only
   .filter(p => fs.existsSync(path.join(CHAOS_DIR, `${p}.json`)))
@@ -326,6 +337,24 @@ fs.writeFileSync(teamsFile, JSON.stringify({
     note: 'Every kept team list with its event, placing and win-loss record. No player names, usernames or countries. Spreads are not included: the lists have none.' },
   teams: teamRecords,
 }));
+
+if (opts.site) {
+  const site = {
+    info: {
+      metagame, source: 'limitless', regulation: reg, 'number of battles': null,
+      // The last event used, not today: a rerun with no new events then writes
+      // the same bytes, so the weekly refresh has nothing to publish.
+      teams: agg.teams, events: used.length, from: opts.since,
+      to: used.reduce((a, e) => (e.date > a ? e.date : a), opts.since),
+      spreadSources: agg.spreadSources,
+      note: 'Tournament team lists from Limitless. They have no stat points: spreads are borrowed from Smogon usage of earlier regulations, matched by nature, or guessed from the nature.',
+    },
+    data: Object.fromEntries(Object.entries(agg.data).map(([name, e]) => [name, trimEntry(e)])),
+  };
+  const siteFile = path.join(CHAOS_DIR, `${metagame}.json`);
+  fs.writeFileSync(siteFile, JSON.stringify(site));
+  log(`Wrote ${path.relative(ROOT, siteFile)} for the site.`);
+}
 
 if (opts.setsOut) {
   const display = (kind, id) => (kind === 'item' ? gen.items.get(id)?.name

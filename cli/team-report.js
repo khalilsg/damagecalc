@@ -65,9 +65,9 @@ try {
 } catch (e) { die(e.message); }
 
 report.source = usage.source;
-// Say when a newer regulation has tournament data but this report doesn't use it.
-const newer = !opts.format ? newerTournamentData(files) : null;
-if (newer) report.notes = [`No --format given, so this uses Smogon's ${prefix}. Tournament team lists for a newer regulation are in ${newer}: add --format ${newer}.`];
+// Say when tournament data exists but this report uses a Smogon file.
+const newer = !opts.format ? newerTournamentData(files, prefix) : null;
+if (newer) report.notes = [`No --format given, so this uses Smogon's ${prefix}. Tournament team lists are also available: add --format ${newer}.`];
 
 if (opts.json) console.log(JSON.stringify(report, null, 2));
 else printText(report);

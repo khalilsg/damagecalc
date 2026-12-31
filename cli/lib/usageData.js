@@ -2,10 +2,12 @@
  * cli/lib/usageData.js
  *
  * Find and load usage data for the CLI tools, from three places:
- *   public/data/chaos/<prefix>.json   Smogon usage, trimmed (also served by the site)
+ *   public/data/chaos/<prefix>.json   usage trimmed for the site (Smogon, and tournament
+ *                                     files written with import-limitless --site)
  *   data/chaos-extra/<prefix>.json    Smogon teammates and abilities for those files (CLI only)
  *   data/limitless/<id>.json          usage built from tournament team lists
- *                                     (scripts/import-limitless.js), teammates included
+ *                                     (scripts/import-limitless.js), teammates included;
+ *                                     wins over the trimmed public copy of the same id
  */
 
 import fs from 'node:fs';
@@ -29,8 +31,8 @@ export function usageFiles() {
 }
 
 /**
- * Resolve --format to a usage file id. With no query: the first bundled
- * Smogon format in KNOWN_FORMATS. Throws with the choices when nothing or
+ * Resolve --format to a usage file id. With no query: the first format in
+ * KNOWN_FORMATS that is on disk (the site's default too). Throws with the choices when nothing or
  * several match.
  */
 export function pickUsageId(query, files = usageFiles()) {
@@ -45,8 +47,12 @@ export function pickUsageId(query, files = usageFiles()) {
   throw new Error(`No usage data for "${query}". Available: ${available.join(', ')}. Run "npm run update-chaos" (Smogon) or "npm run import-limitless" (tournament team lists) to add more.`);
 }
 
-/** A Limitless file for a newer regulation, if one exists (for a hint when --format is omitted). */
-export function newerTournamentData(files = usageFiles()) {
+/**
+ * A tournament file other than `chosen`, if one exists (for a hint when
+ * --format is omitted and the default is a Smogon file).
+ */
+export function newerTournamentData(files = usageFiles(), chosen = null) {
+  if (chosen?.startsWith('limitless')) return null;
   return [...files.keys()].find(k => k.startsWith('limitless')) ?? null;
 }
 

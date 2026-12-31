@@ -1,7 +1,7 @@
 import { Generations, Pokemon, Move, Field, Side, calculate } from '@smogon/calc';
 import { getPlayerSpeedScenarios, getOpponentSpeedScenarios } from './speedCalc.js';
 import { SETDEX_CHAMPIONS } from './champions.js';
-import { getTopMoves } from './smogonStats.js';
+import { loadChaosData, KNOWN_FORMATS } from './leadSelector/chaos.js';
 
 export const gen = Generations.get(9);
 
@@ -155,11 +155,41 @@ export function megaFormeFor(speciesName, itemName) {
   return item?.megaStone?.[speciesName] ?? null;
 }
 
-// --- Common moves lookup (live stats → bundled fallback) ---
+// --- Common moves lookup (bundled usage data → old sets → generic) ---
 
-async function getCommonOffensiveMoves(speciesName) {
-  const live = await getTopMoves(speciesName, 3);
-  if (live && live.length > 0) return live;
+const normName = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * A species' most-used damaging moves in one bundled usage file
+ * (public/data/chaos/), as display names; null if the file can't load or
+ * doesn't have the species.
+ */
+async function usageMoves(speciesName, prefix, count) {
+  let chaos;
+  try { chaos = await loadChaosData(prefix); } catch { return null; }
+  const data = chaos?.data ?? {};
+  const want = normName(speciesName);
+  const key = speciesName in data ? speciesName : Object.keys(data).find(k => normName(k) === want);
+  if (!key) return null;
+  const moves = Object.entries(data[key].Moves ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => gen.moves.get(normName(id)))
+    .filter(m => m && m.basePower > 0)
+    .map(m => m.name);
+  return moves.length ? moves.slice(0, count) : null;
+}
+
+/**
+ * An opponent's common attacking moves: from the chosen format's usage data,
+ * then the other bundled formats in KNOWN_FORMATS order (for a species the
+ * chosen one lacks), then the old bundled sets, then a generic pool.
+ */
+async function getCommonOffensiveMoves(speciesName, format) {
+  const order = [format, ...KNOWN_FORMATS.map(f => f.prefix).filter(p => p !== format)].filter(Boolean);
+  for (const prefix of order) {
+    const moves = await usageMoves(speciesName, prefix, 3);
+    if (moves) return moves;
+  }
   return getBundledMoves(speciesName);
 }
 
@@ -366,7 +396,7 @@ export async function runAnalysis(playerSets, opponentNames, fieldOptions = {}) 
     const resolvedOpp = resolveSpeciesName(opponentName);
     const oppSpecies  = gen.species.get(toSpeciesId(resolvedOpp));
     if (!oppSpecies) continue;
-    const commonMoves = await getCommonOffensiveMoves(resolvedOpp);
+    const commonMoves = await getCommonOffensiveMoves(resolvedOpp, fieldOptions.format);
     oppData.set(opponentName, { resolvedOpp, oppSpecies, commonMoves });
   }
 

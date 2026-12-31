@@ -1,7 +1,6 @@
 import './siteHeader.js';
 import { parseSets } from './parser.js';
 import { runAnalysis, resolveSpeciesName, allSpecies } from './calcEngine.js';
-import { preloadStats } from './smogonStats.js';
 import { TEAMS } from './teams.js';
 import { initTracker, subscribe, getState } from './battleTracker.js';
 import { renderOffense } from './ui/offense.js';
@@ -20,7 +19,6 @@ import { scoreLeadPairs, buildThreatMatrix } from './leadSelector/score.js';
 import { openSaveMatchModal } from './ui/saveMatchModal.js';
 import { buildSnapshot } from './matchHistory.js';
 
-preloadStats();
 
 // ── PokéBench link — encode current team into ?team= param ───────────────────
 document.getElementById('pokebench-link').addEventListener('click', e => {
@@ -107,6 +105,7 @@ async function renderReactive(state) {
         myFriendGuard:       state.myFriendGuard,
         opponentFriendGuard: state.opponentFriendGuard,
         myHelpingHand:       state.myHelpingHand,
+        format:              formatSelect.value,
       });
     } catch (e) {
       console.warn('Re-analysis failed:', e);
@@ -269,6 +268,22 @@ KNOWN_FORMATS.forEach(f => {
   formatSelect.appendChild(o);
 });
 
+// Say where the chosen format's data comes from: a tournament file has no stat
+// points of its own, so its spreads are borrowed (see src/usageTrim.js).
+const formatNote = document.getElementById('format-note');
+async function showFormatNote() {
+  formatNote.textContent = '';
+  const prefix = formatSelect.value;
+  let info;
+  try { info = (await loadChaosData(prefix)).info ?? {}; } catch { return; }
+  if (formatSelect.value !== prefix) return;
+  formatNote.textContent = info.source === 'limitless'
+    ? `${info.teams.toLocaleString()} tournament teams, ${info.from} to ${info.to}. Moves, items and abilities are as listed; spreads are borrowed from earlier Smogon usage.`
+    : info['number of battles'] ? `Smogon ladder usage, ${info['number of battles'].toLocaleString()} battles.` : '';
+}
+formatSelect.addEventListener('change', showFormatNote);
+showFormatNote();
+
 const leadSelector = initLeadSelectorTab(document.getElementById('tab-lead'));
 
 // --- Defender dropdown with arrow-key navigation ---
@@ -384,7 +399,7 @@ document.getElementById('calc-btn').addEventListener('click', async () => {
   btn.disabled = true;
 
   try {
-    analysisData = await runAnalysis(playerSets, selectedDefenders);
+    analysisData = await runAnalysis(playerSets, selectedDefenders, { format: formatSelect.value });
   } catch (e) {
     errorEl.textContent = `Calc error: ${e.message}`;
     btn.textContent = 'ANALYZE MATCHUP';

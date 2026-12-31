@@ -23,15 +23,8 @@
  * Run locally once per month when new Smogon stats drop, then commit the
  * updated files in public/data/chaos/.
  *
- * What gets kept per species:
- *   usage     — float (% of teams)
- *   count     — weighted number of sets (the sum of its Abilities counts), so
- *               a move's share of sets is Moves[move] / count
- *   Moves     — top 8 by usage (for offensive checks + leadability signals)
- *   Spreads   — top 5 by usage (nature + EVs for defensive calcs)
- *   Items     — top 5 by usage (damage modifiers)
- *   Abilities — the most-used one (opponents get their usual ability: Pelipper's
- *               Drizzle, not the calc's default Keen Eye)
+ * What gets kept per species: see src/usageTrim.js (shared with
+ * scripts/import-limitless.js, so both kinds of served file match).
  *
  * Teammates (top 10 by co-occurrence, for the `partners` CLI command) go to
  * a separate file, data/chaos-extra/<prefix>.json, outside public/: the site
@@ -44,6 +37,7 @@ import { writeFileSync, mkdirSync } from 'fs';
 import { join, dirname }            from 'path';
 import { fileURLToPath }            from 'url';
 import { gunzipSync }               from 'zlib';
+import { topN, trimEntry, TOP_TEAMMATES } from '../src/usageTrim.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR   = join(__dirname, '..', 'public', 'data', 'chaos');
@@ -54,12 +48,6 @@ const EXTRA_DIR = join(__dirname, '..', 'data', 'chaos-extra');   // CLI only, n
 const STATIC_PREFIXES = [
   'gen9championsbssregma',
 ];
-
-const TOP_MOVES   = 8;
-const TOP_SPREADS = 5;
-const TOP_ITEMS   = 5;
-const TOP_TEAMMATES = 10;
-const TOP_ABILITIES = 1;
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 
@@ -84,28 +72,6 @@ async function discoverVgcPrefixes(month) {
   const found = [...html.matchAll(/href="(gen9championsvgc[^"]*?)-0\.json(?:\.gz)?"/g)]
     .map((m) => m[1]);
   return [...new Set(found)].sort();
-}
-
-// ── Trim one species entry ────────────────────────────────────────────────────
-
-function topN(obj, n) {
-  return Object.fromEntries(
-    Object.entries(obj ?? {})
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, n)
-  );
-}
-
-function trimEntry(info) {
-  const count = Object.values(info.Abilities ?? {}).reduce((s, v) => s + v, 0);
-  return {
-    usage:   info.usage   ?? 0,
-    count:   Math.round(count * 10) / 10,
-    Moves:   topN(info.Moves,   TOP_MOVES),
-    Spreads: topN(info.Spreads, TOP_SPREADS),
-    Items:   topN(info.Items,   TOP_ITEMS),
-    Abilities: topN(info.Abilities, TOP_ABILITIES),
-  };
 }
 
 // ── Fetch + trim + write ──────────────────────────────────────────────────────

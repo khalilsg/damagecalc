@@ -29,7 +29,6 @@ The core loop the suite supports: **build a team → analyze it against expected
 | Persistence | `localStorage` only (§9). |
 | Deploy | GitHub Actions on push to `main`: checkout → setup-node (24) → `npm install` → `npm run build` → upload `dist/` → `actions/deploy-pages`. |
 | Tests | `node --test tests/*.test.js` (EV scaling, terrain, lead selector). |
-| Dev proxy | Vite proxies `/smogon-stats/*` → `https://www.smogon.com/stats/*` to dodge CORS in dev. |
 
 ## 3. Repository Layout
 
@@ -52,7 +51,7 @@ The core loop the suite supports: **build a team → analyze it against expected
 │   ├── savedTeams.js     Shared saved-team localStorage store
 │   ├── matchHistory.js   Match records + loss reasons + TSV export
 │   ├── learnsets.js      Champions/Gen9 learnsets + PS Pokédex abilities
-│   ├── smogonStats.js    Live chaos fetch (previous month) for common moves
+│   ├── usageTrim.js      How served usage files are trimmed (Smogon and tournament)
 │   ├── speedCalc.js      Speed scenario generation
 │   ├── champions.js      Bundled SETDEX_CHAMPIONS fallback sets
 │   ├── teams.js          Preset teams imported from teams/*.txt (?raw)
@@ -112,7 +111,7 @@ A physical move is tested vs Max Def + Min Defense; special vs Max SpDef + Min D
 | `play.pokemonshowdown.com/data/pokedex.js` | Full ability lists (slots 0/1/H) and Mega form stats/types | Runtime fetch, executed into an `exports` shim. **Do not** use `@smogon/calc`'s `species.abilities` for ability lists — it only carries slot 0. |
 | `play.pokemonshowdown.com/data/learnsets.js` | Full Gen 9 learnsets (fallback / Compare) | Same technique. |
 | `smogon.com/stats/{prev-month}/chaos/gen9championsvgc-0.json` | Live "common moves" for K Calc defense tabs | Via Vite proxy in dev, direct in prod (may CORS-fail → fall back to bundled `SETDEX_CHAMPIONS`, then a hardcoded move pool). |
-| `public/data/chaos/{prefix}.json` | Lead selector, Summary flags, OHKO "Top 50" | Bundled. Produced by `scripts/update-chaos.js --month YYYY-MM`, which trims full chaos to `{ usage, Moves(top 8), Spreads(top 5), Items(top 5) }` per species (~85% smaller). `KNOWN_FORMATS` in `src/leadSelector/chaos.js` lists label+prefix; **first entry = site default**. |
+| `public/data/chaos/{prefix}.json` | Lead selector, K Calc opponent moves, Summary flags, OHKO "Top 50", PokéBench | Bundled. Smogon files come from `scripts/update-chaos.js --month YYYY-MM`; the tournament file (`limitless…`, a regulation Smogon hasn't published) from `scripts/import-limitless.js --site`. Both are trimmed by `src/usageTrim.js` to `{ usage, count, Moves(top 8), Spreads(top 5), Items(top 5), Abilities(top 1) }` per species. `KNOWN_FORMATS` in `src/leadSelector/chaos.js` lists label+prefix; **first entry = site default**. |
 | Mega forms | Learnsets inherit from base species (strip suffixes `mega/megax/megay/...`); stats/types/abilities come from the PS Pokédex | `getChampionsMegaForms()` |
 
 Champions species list for autocompletes = learnset keys + Mega forms, mapped to display names via `gen.species.get(id)?.name`, sorted.

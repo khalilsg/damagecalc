@@ -28,7 +28,7 @@ import { Generations } from '@smogon/calc';
 import { buildMetaReport } from '../src/metaReport.js';
 import { aggregateTeams, borrowSpread, borrowSpreads } from '../src/limitless.js';
 import { megaFormeFor } from '../src/calcEngine.js';
-import { KNOWN_FORMATS, parseSpread } from '../src/leadSelector/chaos.js';
+import { SMOGON_FORMATS, parseSpread } from '../src/leadSelector/chaos.js';
 import { spearman, partialSpearman, clusterBootstrap, rng } from '../src/stats.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,7 +62,7 @@ const test = usable.filter(t => t.date >= opts.testFrom);
 if (!train.length || !test.length) { log('Error: empty training or test set; check the dates.'); process.exit(2); }
 
 // ── Spreads (the lists have none) ─────────────────────────────────────────────
-const sources = KNOWN_FORMATS.map(f => f.prefix).filter(p => p.includes('vgc'))
+const sources = SMOGON_FORMATS.map(f => f.prefix).filter(p => p.includes('vgc'))
   .filter(p => fs.existsSync(path.join(ROOT, 'public', 'data', 'chaos', `${p}.json`)))
   .map(id => ({ id, data: JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'data', 'chaos', `${id}.json`), 'utf8')).data }));
 const offenseOf = key => { const s = gen.species.get(toId(key)); return s && s.baseStats.spa > s.baseStats.atk ? 'spa' : 'atk'; };

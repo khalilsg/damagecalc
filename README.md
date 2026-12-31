@@ -35,12 +35,12 @@ For architecture and implementation details, see the [design doc](docs/DESIGN.md
 |-----|-------------|
 | **My Offense** | Offensive calcs for every move vs. opponent defensive archetypes. When any Battle Tracker stage is active, switches to live-stage results. |
 | **My Offense: Expanded** | Full ±6 stage grid per move. Live tracker stages highlight the matching cell. |
-| **My Defense** | Incoming damage from opponent's common moves (sourced from Smogon usage stats). Logged moves appear first with a LIVE badge. |
+| **My Defense** | Incoming damage from each opponent's three most-used attacking moves in the chosen format's usage data (old bundled sets only for a Pokémon no bundled format has). Logged moves appear first with a LIVE badge. |
 | **My Defense: Expanded** | Full ±6 stage grid for incoming moves. Live-tracked moves also show their full stage grid. |
 | **Matchup Lookup** | Select any pair (your Pokémon vs. one opponent) to instantly see offense + defense calcs at current live stages. |
 | **Speed Ladder** | Visualizes your team vs. opponent speeds across min/max/scarf/tailwind scenarios. Reflects live Spe stage changes. |
 | **Summary** | Alert flags, opponent sets & threats, then key threats and opportunities grouped by Pokémon pair. |
-| **Lead Selector** | Scores all 15 lead pairs from your team against the opponent's six, using chaos usage data (see `docs/lead-selector.md`). |
+| **Lead Selector** | Scores all 15 lead pairs from your team against the opponent's six, using the chosen format's usage data (see `docs/lead-selector.md`). |
 
 When Battle Tracker stat stages are active, My Offense and My Defense switch to live-stage results while keeping the same two archetype bars per move (Max/Min), read from precomputed ±6 stage grids.
 
@@ -425,3 +425,13 @@ git push origin main
 ```
 
 If a new format prefix is added, also add it to `KNOWN_FORMATS` in `src/leadSelector/chaos.js` (the first entry is the site-wide default) and to `DEFAULT_PREFIXES` in `scripts/update-chaos.js`.
+
+### Tournament Data for a New Regulation
+
+Smogon's stats arrive a month behind, so a new regulation starts with none. The site's **VGC 2026 Reg MD (tournaments)** format fills the gap from [Limitless](https://play.limitlesstcg.com) tournament team lists:
+
+```bash
+npm run import-limitless -- --site
+```
+
+This writes `public/data/chaos/limitlessvgc2026regmd.json`, trimmed exactly like the Smogon files (`src/usageTrim.js`), plus the full CLI copy in `data/limitless/`. The team lists give moves, items, abilities and natures but no stat points, so spreads are borrowed from earlier Smogon usage with the same nature (or guessed from the nature); the format dropdown says so. A weekly local task reruns the import and publishes it when it changes. A later regulation needs its own `KNOWN_FORMATS` entry (`source: 'limitless'`) and `--reg`.

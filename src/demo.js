@@ -1,6 +1,5 @@
 import { parseSets } from './parser.js';
 import { runAnalysis } from './calcEngine.js';
-import { preloadStats } from './smogonStats.js';
 import { TEAMS } from './teams.js';
 import { initTracker, subscribe, getState } from './battleTracker.js';
 import { renderOffense } from './ui/offense.js';
@@ -14,8 +13,6 @@ import { renderMatchupLookup } from './ui/matchupLookup.js';
 import { initLeadSelectorTab } from './ui/leadSelector.js';
 import { loadChaosData, KNOWN_FORMATS } from './leadSelector/chaos.js';
 import { scoreLeadPairs, buildThreatMatrix } from './leadSelector/score.js';
-
-preloadStats();
 
 let analysisData      = null;
 let threatMatrix      = null;
@@ -78,6 +75,7 @@ async function renderReactive(state) {
         myFriendGuard:       state.myFriendGuard,
         opponentFriendGuard: state.opponentFriendGuard,
         myHelpingHand:       state.myHelpingHand,
+        format:              KNOWN_FORMATS[0].prefix,
       });
     } catch (e) {
       console.warn('Re-analysis failed:', e);
@@ -135,7 +133,7 @@ tabs.forEach(tab => {
   }
 
   try {
-    analysisData = await runAnalysis(playerSets, opponentNames);
+    analysisData = await runAnalysis(playerSets, opponentNames, { format: KNOWN_FORMATS[0].prefix });
   } catch (e) {
     errorEl.textContent = `Calc error: ${e.message}`;
     statusEl.textContent = '';

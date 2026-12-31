@@ -51,8 +51,8 @@ try {
     source: usage.source,
     ...findPartners(usage.chaos.data, names, { top, baseOf }),
   };
-  const newer = !opts.format ? newerTournamentData(files) : null;
-  if (newer) report.notes = [`No --format given, so this uses Smogon's ${id}. Tournament team lists for a newer regulation are in ${newer}: add --format ${newer}.`];
+  const newer = !opts.format ? newerTournamentData(files, id) : null;
+  if (newer) report.notes = [`No --format given, so this uses Smogon's ${id}. Tournament team lists are also available: add --format ${newer}.`];
   if (report.core.length === 0) throw new Error(`None of ${names.join(', ')} is in ${id}. Names follow the usage file, e.g. "Charizard-Mega-Y", "Indeedee-F".`);
 } catch (e) { die(e.message); }
 

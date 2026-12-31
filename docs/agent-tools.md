@@ -92,8 +92,9 @@ node cli/team-report.js --json < team.txt
 Runs the team against the top-N Pokémon by usage in a bundled chaos file
 (`public/data/chaos/`). Only formats with a bundled file are available — run
 `npm run update-chaos -- --month YYYY-MM` to add a month or a new regulation.
-With no `--format`, it uses the first bundled entry in `KNOWN_FORMATS`
-(`src/leadSelector/chaos.js`), currently Reg M-C Bo3. `--format` matches the
+With no `--format`, it uses the first entry in `KNOWN_FORMATS`
+(`src/leadSelector/chaos.js`) that is on disk, the site's default too:
+currently the Reg M-D tournament file. `--format` matches the
 same way as in `legality`.
 
 **Extra opponents (`--extra`).** For a regulation whose usage stats haven't
@@ -459,6 +460,7 @@ regulation.
 npm run import-limitless                                    # Reg M-D, events since 2026-12-02
 npm run import-limitless -- --weight record --top-cut 8     # weight by win rate, top 8 only
 npm run import-limitless -- --sets-out md-sets.txt          # also write an editable --extra file
+npm run import-limitless -- --site                          # also refresh the copy the site serves
 npm run team-report -- team.txt --format regmd              # then use it
 ```
 
@@ -466,7 +468,11 @@ Smogon's usage stats arrive a month behind, so a new regulation has none at
 first. This builds a usage file for it from [Limitless](https://play.limitlesstcg.com)
 tournament team lists instead, in the same shape as the Smogon files, at
 `data/limitless/limitlessvgc2026regmd.json`. `team-report` finds it there
-(`--format regmd` or the full id); the site does not download it.
+(`--format regmd` or the full id). With `--site` it also writes a trimmed copy
+to `public/data/chaos/` (no teammates or spread sources), which the site serves
+as "VGC 2026 Reg MD (tournaments)"; only a default import may (no `--top-cut`,
+`--weight record`, `--named-only`, `--out` or `--until`). The CLI reads the
+full copy in `data/limitless/` when both exist.
 
 **Which events count.** Limitless doesn't tag a new regulation at first: Reg
 M-D events are tagged `CUSTOM`, `M-C`, or nothing. An event from `--since` on

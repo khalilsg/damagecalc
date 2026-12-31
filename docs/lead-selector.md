@@ -209,6 +209,8 @@ npm run update-chaos -- --month 2026-04 --prefix gen9championsvgc2026regmabo3
 
 Run locally once per month when new Smogon stats drop. Commit the updated files in `public/data/chaos/`.
 
+For a regulation Smogon hasn't published yet, `npm run import-limitless -- --site` writes a tournament-based file of the same shape (`limitlessvgc2026regmd.json`, listed as "VGC 2026 Reg MD (tournaments)"). Its spreads are borrowed from earlier Smogon usage by nature, so lead scores against it rest on guessed stat points.
+
 ### Fetching in the app
 ```js
 // import.meta.env.BASE_URL resolves to '/' in dev, '/' on GitHub Pages
