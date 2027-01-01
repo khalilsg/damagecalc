@@ -46,6 +46,7 @@ import { getOpponentRep, parseSpread, KNOWN_FORMATS } from './leadSelector/chaos
 import { bestDamage, buildYourPokemon, buildOpponentPokemon, isMega } from './leadSelector/score.js';
 import { parseSets } from './parser.js';
 import { megaAbility, usualAbility } from './abilities.js';
+import { MEGA_BASE_ABILITIES } from './megaAbilities.js';
 
 export { megaAbility, usualAbility };
 
@@ -220,6 +221,24 @@ export function threatStatus(qualities) {
 }
 
 /**
+ * The ability a Mega's base forme has, given the ability in its paste.
+ * The paste's ability is kept unless the base species can't have it, as when
+ * a Mega's paste lists the Mega's ability (Tough Claws on Charizard): then the
+ * base species' first ability. Showdown's full lists (MEGA_BASE_ABILITIES) are
+ * used where known, because @smogon/calc's are incomplete (Scizor: only Swarm).
+ */
+export function baseFormeAbility(ability, base, megaName) {
+  const full = megaName ? MEGA_BASE_ABILITIES[megaName] : undefined;
+  const known = full?.length ? full : Object.values(gen.species.get(toId(base))?.abilities ?? {});
+  if (!ability) return known[0];
+  if (known.some(a => toId(a) === toId(ability))) return known.find(a => toId(a) === toId(ability));
+  // Only a full list proves an ability impossible; with the calc's partial one,
+  // drop just the Mega's own ability.
+  const impossible = full?.length || (megaName && toId(ability) === toId(megaAbility(megaName)));
+  return impossible ? known[0] ?? ability : ability;
+}
+
+/**
  * One of your sets, ready to calc. A base species holding its own Mega Stone
  * (Showdown's export form) is treated as the Mega, with the Mega's ability.
  */
@@ -227,9 +246,9 @@ export function prepareSet(set, { asBase = false } = {}) {
   let name = resolveSpeciesName(set.name);
   if (asBase) {
     // The Mega's base forme, still holding its stone, with a base ability.
+    const megaName = isMega(name) ? name : megaFormeFor(name, set.item);
     const base = isMega(name) ? gen.species.get(toId(name))?.baseSpecies ?? name : name;
-    const baseAbilities = Object.values(gen.species.get(toId(base))?.abilities ?? {});
-    const ability = baseAbilities.includes(set.ability) ? set.ability : baseAbilities[0];
+    const ability = baseFormeAbility(set.ability, base, megaName);
     const pokemon = buildYourPokemon({ ...set, ability }, base);
     return { name: base, pokemon, moves: (set.moves ?? []).filter(Boolean), speed: effectiveSpeed(pokemon), field: fieldFor(pokemon) };
   }

@@ -3,12 +3,15 @@
  * scripts/update-mega-abilities.js
  *
  * Write src/megaAbilities.js: the ability of every Champions-legal Mega (and
- * Primal) forme, from Pokémon Showdown's data.
+ * Primal) forme, and every ability its base species can have, from Pokémon
+ * Showdown's data.
  *
  * Why: @smogon/calc 0.11 gives many of the Megas new in Champions a
  * placeholder ability (Raichu-Mega-Y "Surge Surfer" instead of No Guard,
  * Floette-Mega "Flower Veil" instead of Fairy Aura), which changes damage.
- * The CLI tools use this table instead. Rerun after Showdown adds or changes
+ * Its base species lists are incomplete too (Scizor has only Swarm, not
+ * Technician), which matters when a Mega is calced as its base forme.
+ * The CLI tools use these tables instead. Rerun after Showdown adds or changes
  * Megas:
  *
  *   npm run update-mega-abilities
@@ -31,7 +34,9 @@ for (const [id, e] of Object.entries(pokedex)) {
   const ability = e.abilities?.[0];
   if (!ability) continue;
   const calcKnows = !!gen.abilities.get(ability.toLowerCase().replace(/[^a-z0-9]/g, ''));
-  rows.push([e.name, ability, calcKnows]);
+  const base = pokedex[e.baseSpecies.toLowerCase().replace(/[^a-z0-9]/g, '')];
+  const baseAbilities = Object.values(base?.abilities ?? {}).filter(Boolean);
+  rows.push([e.name, ability, calcKnows, baseAbilities]);
 }
 rows.sort((a, b) => a[0].localeCompare(b[0]));
 
@@ -41,13 +46,20 @@ const body = `/**
  *
  * The ability of every Mega and Primal forme legal in ${format.name.replace('[Gen 9 Champions] ', '')}
  * (Pokémon Showdown data, ${new Date().toISOString().slice(0, 10)}). @smogon/calc's own data has
- * placeholders for many Champions Megas, so the agent tools use this table.
+ * placeholders for many Champions Megas, and incomplete ability lists for some base
+ * species, so the agent tools use these tables.
+ *
+ * MEGA_BASE_ABILITIES: every ability the Mega's base species can have (slots 0, 1, H).
  *
  * UNMODELED: abilities @smogon/calc doesn't know; set, but with no effect on damage.
  */
 
 export const MEGA_ABILITIES = {
 ${rows.map(([name, ability]) => `  ${JSON.stringify(name)}: ${JSON.stringify(ability)},`).join('\n')}
+};
+
+export const MEGA_BASE_ABILITIES = {
+${rows.map(([name, , , base]) => `  ${JSON.stringify(name)}: ${JSON.stringify(base)},`).join('\n')}
 };
 
 export const UNMODELED_ABILITIES = new Set(${JSON.stringify([...new Set(unknown)].sort())});

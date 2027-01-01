@@ -471,3 +471,49 @@ Careful Nature
     assert.equal(r.threats[0].spreadSource.source, 'extra');
   });
 });
+
+describe('base formes of Megas (asBase)', () => {
+  const one = text => parseSets(text)[0];
+
+  it("keeps a paste's ability the calc's partial list leaves out: Scizor's Technician", () => {
+    // @smogon/calc 0.11 lists Scizor with only Swarm.
+    const set = one(`Scizor @ Life Orb
+Ability: Technician
+EVs: 32 HP / 32 Atk
+Adamant Nature
+- Bullet Punch`);
+    const you = prepareSet(set, { asBase: true });
+    assert.equal(you.name, 'Scizor');
+    assert.equal(you.pokemon.ability, 'Technician');
+  });
+
+  it("keeps Technician on Scizor holding its stone, from Showdown's full list", () => {
+    const set = one(`Scizor @ Scizorite
+Ability: Technician
+- Bullet Punch`);
+    const you = prepareSet(set, { asBase: true });
+    assert.equal(you.name, 'Scizor');
+    assert.equal(you.pokemon.ability, 'Technician');
+    assert.equal(prepareSet(set).name, 'Scizor-Mega');
+  });
+
+  it("still gives a Mega's own ability back as a base ability", () => {
+    const lucario = prepareSet(one(`Lucario-Mega @ Lucarionite
+Ability: Adaptability
+- Close Combat`), { asBase: true });
+    assert.equal(lucario.name, 'Lucario');
+    assert.equal(lucario.pokemon.ability, 'Steadfast');
+    const zard = prepareSet(one(`Charizard-Mega-Y @ Charizardite Y
+Ability: Drought
+- Heat Wave`), { asBase: true });
+    assert.equal(zard.name, 'Charizard');
+    assert.equal(zard.pokemon.ability, 'Blaze');
+  });
+
+  it("drops an ability Showdown's full list rules out", () => {
+    const you = prepareSet(one(`Scizor @ Scizorite
+Ability: Levitate
+- Bullet Punch`), { asBase: true });
+    assert.equal(you.pokemon.ability, 'Swarm');
+  });
+});
